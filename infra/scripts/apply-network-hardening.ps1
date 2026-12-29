@@ -28,7 +28,7 @@
       4. abre uma conexao de verdade pela rede e confere que ela negociou AES256 e SHA256;
       5. se a conexao falhar, volta os arquivos originais na hora e avisa.
 
-    Os arquivos moram dentro do container: se ele for recriado, rode este script de novo.
+    Os arquivos moram no volume de dados do Oracle: so num volume novo e preciso rodar de novo.
 
 .PARAMETER Desfazer
     Volta os arquivos originais e rele o listener.

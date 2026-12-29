@@ -28,6 +28,11 @@ services:
       - ENGINEER_USER=${ENGINEER_USER}           # Usuário pessoal do engenheiro do projeto (privilégio DBA).
       - ENGINEER_USER_PASSWORD=${ENGINEER_USER_PASSWORD}
     volumes:
+      # Os dados do banco. Sem este volume, recriar o container apagaria tudo.
+      - oracle-dados:/opt/oracle/oradata
+      # A carteira do TDE (admin/FREE/wallet), em volume separado do dos dados: sem ela, o que esta
+      # cifrado nunca mais abre. Backup dos dois: infra/docs/backup-oracle.md.
+      - oracle-carteira:/opt/oracle/admin
       # Ponto de montagem para scripts de inicialização automática.
       # Qualquer arquivo .sql em ./oracle-init será executado no primeiro boot.
       - ./oracle-init:/container-entrypoint-initdb.d
@@ -42,6 +47,7 @@ services:
       retries: 18
       start_period: 30s
     restart: unless-stopped
+    stop_grace_period: 2m   # tempo para o Oracle fechar o banco direito (o padrao, 10 s, o derruba)
     networks:
       - kawashi-net # Conecta o banco à rede privada interna.
     # #########################################################################
@@ -52,8 +58,8 @@ services:
     # imagem coloca neles. Quem aplica e infra/scripts/apply-network-hardening.ps1,
     # que acrescenta so o bloco do Kawashi, confere numa conexao de verdade e
     # desfaz sozinho se algo falhar. Ver infra/docs/hardening-rede.md.
-    # ATENCAO: estes arquivos moram dentro do container (sem volume). Se o
-    # container for recriado, rode o script de novo.
+    # Estes arquivos moram no volume oracle-dados: sobrevivem a recriar o container.
+    # Num volume novo (banco do zero), rode o script de novo.
     # #########################################################################
 
   # ---------------------------------------------------------
@@ -110,8 +116,8 @@ services:
   # Para subir tudo:
   #   1. compile os dois (cd ..\..\tabelas-api-banco-usp; mvn -o package -DskipTests; idem no bff-banco-usp)
   #   2. docker compose --profile apps up -d --build --no-deps api bff
-  #      O "--no-deps" e de proposito: sem ele, o compose pode recriar o Oracle (que ainda nao tem volume
-  #      de dados) e APAGAR o banco. Enquanto o Oracle nao for recriado com volume, suba so os dois.
+  #      O "--no-deps" e de proposito: sem ele, o compose pode recriar o Oracle. Um container do Oracle
+  #      criado antes dos volumes perde o que mudou depois da copia: troque-o por infra/docs/backup-oracle.md.
   # O site fica em http://localhost:9090. A API NAO e publicada na maquina: so o BFF a enxerga, pela rede
   # interna (como em producao). Os segredos vem do .env de cada repositorio (env_file), nunca da imagem.
   # ---------------------------------------------------------
@@ -152,6 +158,15 @@ services:
     restart: unless-stopped
     networks:
       - kawashi-net
+
+# ---------------------------------------------------------
+# Volumes do Oracle. "docker compose down" os preserva; "docker compose down -v" os APAGA.
+# ---------------------------------------------------------
+volumes:
+  oracle-dados:
+    name: kawashi-oracle-dados
+  oracle-carteira:
+    name: kawashi-oracle-carteira
 
 # ---------------------------------------------------------
 # Rede Privada (Bridge)

@@ -28,11 +28,11 @@ ALTER SESSION SET CONTAINER = FREEPDB1;
 
 -- 1. Espaco fisico onde os dados de negocio da aplicacao vao morar
 CREATE TABLESPACE TS_KAWASHI_DATA
-DATAFILE 'ts_kawashi_data.dbf' SIZE 50M AUTOEXTEND ON MAXSIZE 2G;
+DATAFILE '/opt/oracle/oradata/FREE/FREEPDB1/ts_kawashi_data.dbf' SIZE 50M AUTOEXTEND ON MAXSIZE 2G;
 
 -- 2. Espaco fisico isolado exclusivamente para a trilha de auditoria (SIEM)
 CREATE TABLESPACE TS_KAWASHI_SIEM_LOGS
-DATAFILE 'ts_kawashi_siem.dbf' SIZE 50M AUTOEXTEND ON MAXSIZE 2G;
+DATAFILE '/opt/oracle/oradata/FREE/FREEPDB1/ts_kawashi_siem.dbf' SIZE 50M AUTOEXTEND ON MAXSIZE 2G;
 
 -- #########################################################
 -- ROLES - por que usar roles em vez de dar GRANT direto pra cada usuario?

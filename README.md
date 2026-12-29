@@ -13,7 +13,7 @@ vizinho pelo que está descrito aqui; os detalhes ficam no README de cada um.
 | Repositório | É responsável por | Não faz |
 |---|---|---|
 | [`regras-banco-usp`](https://github.com/caioteixeir4/regras-banco-usp) | O **banco Oracle e o Vault**: hardening, ambientes, contas e perfis (RBAC por proxy), auditoria, criptografia em disco (TDE) e na rede, e os schemas que a API não pode controlar (log, login e sessão). Define **quem entra no banco e o que cada conta pode fazer**. | Tabelas de negócio, API, site |
-| [`tabelas-api-banco-usp`](https://github.com/caioteixeir4/tabelas-api-banco-usp) | As **tabelas de negócio** (empresa, filial, pessoa, contato, endereço) e a **API REST**: regras de negócio, cifra dos dados pessoais, login por passkey e emissão do token. Define **o que existe dentro dos schemas e como se usa**. | Contas do banco, tela; não atende o navegador |
+| [`tabelas-api-banco-usp`](https://github.com/caioteixeir4/tabelas-api-banco-usp) | As **tabelas de negócio** (empresa, filial, pessoa, contato, endereço) e a **API REST**: regras de negócio, cifra dos dados pessoais, login (senha com 2FA, ou passkey) e emissão do token. Define **o que existe dentro dos schemas e como se usa**. | Contas do banco, tela; não atende o navegador |
 | [`bff-banco-usp`](https://github.com/caioteixeir4/bff-banco-usp) | O **site** e o servidor dele (BFF): as páginas, o cookie de sessão e a guarda do token, que nunca chega ao navegador. Repassa à API só o que o site usa. | Regra de negócio, acesso ao banco |
 
 ```mermaid
@@ -23,7 +23,7 @@ flowchart LR
         B["BFF<br/>páginas, sessão,<br/>guarda o token"]
     end
     subgraph API["tabelas-api-banco-usp"]
-        A["API REST<br/>regras de negócio,<br/>login por passkey, cifra"]
+        A["API REST<br/>regras de negócio,<br/>login por senha ou passkey, cifra"]
     end
     subgraph REGRAS["regras-banco-usp"]
         S["scripts<br/>contas, schemas,<br/>hardening"]
@@ -86,7 +86,7 @@ diagramas carregam o Mermaid pela internet.
    `healthy` (`docker ps`), pode levar alguns minutos no primeiro boot.
 3. Rode `infra/scripts/verify-environment.ps1` — confere se sobrou algum objeto `KAWASHI_*`
    inválido (PL/SQL com erro de compilação) e se os jobs agendados estão ativos, depois do
-   bootstrap `01` a `19` (muito PL/SQL aqui nunca tinha rodado contra um Oracle de verdade).
+   bootstrap `01` a `20` (muito PL/SQL aqui nunca tinha rodado contra um Oracle de verdade).
 4. Rode `infra/scripts/vault-init.ps1` — o Vault sobe "vazio" toda vez (modo dev), esse
    script configura o engine de segredos, o login por usuário/senha (pessoas) e o AppRole (aplicações).
 5. Para dar acesso a alguém (inclusive você mesmo, se quiser um perfil além do `ENGINEER_USER`),
@@ -97,8 +97,8 @@ diagramas carregam o Mermaid pela internet.
    (`mvn -o package -DskipTests` em `tabelas-api-banco-usp` e em `bff-banco-usp`, lado a lado com este
    repositório) e rode `docker compose --profile apps up -d --build --no-deps api bff` em `infra/`. O
    site fica em http://localhost:9090; a API não é publicada na máquina (só o BFF a enxerga, pela rede
-   do Docker). O `--no-deps` é de propósito: enquanto o Oracle não tiver volume de dados, um `up` que o
-   recrie apaga o banco.
+   do Docker). O `--no-deps` é de propósito: um container do Oracle criado antes dos volumes não deve ser
+   recriado sem a troca descrita em [`infra/docs/backup-oracle.md`](infra/docs/backup-oracle.md).
 
 Todo este fluxo já foi validado ponta a ponta contra um Oracle/Vault reais — 15 bugs foram
 encontrados e corrigidos nesse processo. Detalhes de cada um (sintoma, causa raiz, correção)
@@ -152,7 +152,7 @@ arquivo explicam o "porquê" de cada peça, não só o "o quê"):
   administrador) ganha uma linha com perfil, nome e cargo; as visões `V_KAWASHI_CONTAS` e
   `V_KAWASHI_CONTA_LIBERACOES` leem ao vivo o que cada conta pode e como está a senha contra o limite
   de 90 dias — `12`. Ver "Cadastro de contas" abaixo.
-- **Login da aplicação** por ambiente, **só por passkey** (sem senha de usuário): schemas `_LOGIN`
+- **Login da aplicação** por ambiente, por passkey (a senha, com 2FA, entrou no passo `20`): schemas `_LOGIN`
   (usuário, passkeys, convites, códigos de recuperação, parâmetros de segurança) e `_SESSAO` (token,
   desafio, bloqueio de IP), mais `TENTATIVA_LOGIN` e `LOG_SEGURANCA` (encadeado por hash) no schema
   de log — `13`. Ninguém loga nesses schemas; a API só lê os parâmetros e não apaga nada; a conta de
@@ -176,7 +176,8 @@ arquivo explicam o "porquê" de cada peça, não só o "o quê"):
   [`infra/scripts/publicar-termo.ps1`](infra/scripts/publicar-termo.ps1): a partir dela, todo usuário
   precisa aceitar de novo antes de voltar a usar o sistema. O texto que nasce é um **rascunho**.
 - **Endurecimento da revisão de segurança de 23/11/2026** — `16`: a API perdeu o que não usa (UPDATE no
-  `PERFIL`; do `USUARIO`, só pode mudar a coluna `ATIVO`), e o banco impede "desrevogar" token, aumentar
+  `PERFIL`; do `USUARIO`, só podia mudar a coluna `ATIVO`, até o passo `20` acrescentar as colunas da
+  senha, do 2FA e dos identificadores), e o banco impede "desrevogar" token, aumentar
   o teto dele ou trocar o dono ou a empresa (ORA-20112), até para o DBA. A regra "pelo menos um
   administrador ativo" passou a contar só quem tem a conta ligada. Testado, com os termos, em
   [`Test-TermosEEndurecimento.ps1`](infra/tests/caixa-preta/Test-TermosEEndurecimento.ps1).
@@ -193,7 +194,7 @@ arquivo explicam o "porquê" de cada peça, não só o "o quê"):
 
   Testado em [`Test-EmailEConfirmacao.ps1`](infra/tests/caixa-preta/Test-EmailEConfirmacao.ps1).
 - **Convite de vínculo** — `18` (24/11/2026): o administrador de uma empresa convida quem JÁ tem conta em
-  outra empresa, e só a própria pessoa aceita (logada com a passkey dela). `CONVITE_VINCULO` guarda quem
+  outra empresa, e só a própria pessoa aceita (logada na conta dela). `CONVITE_VINCULO` guarda quem
   convidou, quando (hora do banco), de qual IP, para qual empresa e cargo, e a resposta (quem, quando,
   de qual IP). Nada disso muda depois, nem pelo DBA, e nada se apaga (ORA-20114); aceitar ou recusar,
   só o convidado. O convite e a resposta vão sozinhos para o `LOG_PERMISSAO` e o `LOG_SEGURANCA` (com o
@@ -206,6 +207,34 @@ arquivo explicam o "porquê" de cada peça, não só o "o quê"):
   política é posta por `SYS.KAWASHI_LIGAR_VPD`, também chamada pelo `afterMigrate` da API. Testado em
   [`Test-VpdInfra.ps1`](infra/tests/caixa-preta/Test-VpdInfra.ps1) (com pessoas de Infra e de
   Desenvolvimento entrando de verdade).
+- **Login por senha, 2FA e computador de confiança** — `20` (25/11/2026,
+  [`20_login_por_senha.sql`](infra/oracle-init/20_login_por_senha.sql), idempotente, nos 6 ambientes):
+  num computador sem Windows Hello e sem Bluetooth, o Windows só oferecia chave USB para a passkey, e
+  entrar ficava difícil demais. A passkey continua sendo a forma mais forte; a senha entra ao lado.
+  - `USUARIO` ganhou `SENHA_HASH` (o banco só aceita Argon2id, `CK_USUARIO_SENHA`) e `SENHA_ALTERADA_EM`;
+    o 2FA (app autenticador) em `TOTP_SEGREDO_CIFRADO` (cifrado pela API), `TOTP_ATIVADO_EM` e
+    `TOTP_ULTIMO_PASSO` (o mesmo código não vale duas vezes); e os identificadores opcionais
+    `NOME_USUARIO` (único, não só números) e o celular (`TELEFONE_CIFRADO` + `TELEFONE_INDICE`, único),
+    com `LOGIN_POR_TELEFONE`, que o banco só deixa ligar com o 2FA ativo (`CK_USUARIO_TELEFONE_2FA`).
+    As horas da troca de senha e da ativação do 2FA são postas pelo gatilho `USUARIO_CREDENCIAIS_TRG`,
+    que também manda para o `LOG_SEGURANCA` toda troca de senha, de 2FA e de identificador;
+  - `_SESSAO.DISPOSITIVO_CONFIAVEL`: o computador marcado como de confiança dispensa o código do 2FA
+    por `DISPOSITIVO_CONFIAVEL_DIAS` (30). Só o SHA-256 do segredo; dono, segredo, origem, criação e
+    prazo não mudam e revogado não volta, nem pelo DBA (ORA-20115); confiar e revogar vão sozinhos para
+    o `LOG_SEGURANCA`. A API lê, cria e só altera o último uso e a revogação; não apaga;
+  - as listas ganharam: convite `REDEFINIR_SENHA` ("esqueci minha senha"), desafio `SEGUNDO_FATOR`,
+    tentativas `SENHA` e `SEGUNDO_FATOR` com os motivos `SENHA_INVALIDA`, `CODIGO_2FA_INVALIDO` e
+    `CONTA_BLOQUEADA`, e o escopo de token `CONFIGURAR_2FA` (administrador que entrou com senha sem 2FA
+    só consegue ativá-lo). Os eventos novos do `LOG_SEGURANCA` e os motivos de revogação
+    (`SENHA_ALTERADA`, `TOTP_ATIVADO`) ficam nas listas únicas do `14_autorizacao.sql`;
+  - parâmetros novos (agora são 16): `SENHA_MIN_CARACTERES` (10), `CONTA_MAX_FALHAS` (5),
+    `CONTA_BLOQUEIO_MINUTOS` (15), `DISPOSITIVO_CONFIAVEL_DIAS` (30) e `REDEFINICAO_SENHA_MINUTOS` (60);
+  - a API pode alterar do `USUARIO` só `ATIVO` e as colunas da senha, do 2FA e dos identificadores
+    (nunca o `HANDLE` nem o e-mail). O `16_endurecimento.sql` passou a revogar o `UPDATE` da tabela
+    inteira só se ele ainda existir: senão, rodar o `16` de novo apagaria as permissões por coluna do
+    `20`.
+
+  Testado em [`Test-LoginPorSenha.ps1`](infra/tests/caixa-preta/Test-LoginPorSenha.ps1) (9 verificações).
 ### Correio de teste (Mailpit)
 A API manda por SMTP os convites e os avisos de segurança da conta. No desenvolvimento, o contêiner
 `kawashi-mailpit` (`docker compose up -d --no-deps mailpit`, versão fixada em `v1.33.1`) só **recebe**
@@ -371,7 +400,8 @@ aparecem marcados como `[x]`/`[~]` aqui, sem repetir a explicação.
 - [x] API com duas contas por ambiente: execução (sem poder sobre estrutura) e migração.
 - [~] Âncora dos três logs encadeados no Vault: script, conferência e execução diária (rotina agendada)
       prontos; falta, em produção, usar uma credencial que o DBA não tenha.
-- [x] Schemas `LOGIN` e `SESSAO` para o login da API, só por passkey (o desenho está em `tabelas-api-banco-usp/docs/modelo-de-dados.md`).
+- [x] Schemas `LOGIN` e `SESSAO` para o login da API, por passkey (o desenho está em `tabelas-api-banco-usp/docs/modelo-de-dados.md`).
+- [x] Login por senha (Argon2id) com 2FA por app autenticador, computador de confiança e bloqueio da senha por conta, ao lado da passkey (`20_login_por_senha.sql`).
 - [x] Autorização multiempresa com as regras de cargo garantidas pelo banco (`14_autorizacao.sql`).
 - [x] Aceite versionado dos termos de uso e da política de privacidade, com prova (texto, hash, hora, IP) — LGPD (`15_aceite_de_termos.sql`). Falta a Kawashi redigir os textos de verdade.
 - [x] Endurecimento pós-revisão: permissões mínimas da API e token imutável depois de revogado (`16_endurecimento.sql`).
@@ -385,7 +415,8 @@ aparecem marcados como `[x]`/`[~]` aqui, sem repetir a explicação.
 - [x] Conferência diária agendada de contas e do log (`rotina-diaria.ps1` + `agendar-rotina.ps1`).
 - [x] Conexão com o banco cifrada (AES-256 + SHA-256 exigidos) e listener travado (`apply-network-hardening.ps1`).
 - [x] Troca da senha da API sem derrubar a aplicação (`rotate-api-password.ps1`, troca gradual do Oracle 23ai).
-- [ ] Recriar o container do Oracle com as portas só em `127.0.0.1` **e** com um volume de dados (hoje o banco mora dentro do container; ver item 26 de `infra/docs/bugs-primeiro-teste.md`).
+- [x] Container do Oracle recriado com a porta só em `127.0.0.1` **e** com volumes de dados (28/12/2026, ver `infra/docs/backup-oracle.md`).
+- [x] Container do Vault recriado com a porta só em `127.0.0.1` (28/12/2026). Em modo dev ele se esvazia a cada reinício.
 - [~] VPD (Virtual Private Database): **a equipe de Infra não vê linha de negócio** (`19_vpd_infra.sql`, testado). Falta, se quiser, a segunda barreira do isolamento entre empresas na API (exige passar a empresa da sessão ao banco a cada conexão do pool) (ver [`infra/docs/pesquisa-protecoes-avancadas.md`](infra/docs/pesquisa-protecoes-avancadas.md)).
 - [ ] Confidential Computing (enclaves): **pesquisado**; não roda num computador comum (SGX saiu dos processadores de PC; TDX e SEV-SNP são de servidor e nuvem). Trabalho futuro (ver [`infra/docs/pesquisa-protecoes-avancadas.md`](infra/docs/pesquisa-protecoes-avancadas.md)).
 
@@ -427,13 +458,10 @@ aparecem marcados como `[x]`/`[~]` aqui, sem repetir a explicação.
   o banco (inclusive a sua própria e a de cada pessoa do time) em `KAWASHI_ALLOWED_IPS` — o
   `ENGINEER_USER` **não é isento** dessa regra (diferente de `SYS`/`SYSTEM`), então esquecer
   esse passo trava até você mesmo, e quebra `create-team-member.ps1`/`vault-init.ps1`.
-- **Sem backup nenhum ainda.** O `docker-compose.yml` não declara volume persistente pro
-  Oracle — os dados vivem dentro do container. Isso é conveniente pra recriar o ambiente do
-  zero (ver conversa sobre recriar usuários), mas significa que um `docker compose down -v`
-  ou a remoção do container apaga tudo, **incluindo a trilha de auditoria** (`KAWASHI_SECURITY_LOG`)
-  que é justamente o coração do SIEM. Sem PITR, sem RMAN, sem backup off-site — é literalmente
-  o item "Backup Health Check" do roadmap abaixo, hoje na sua forma mais básica: nem backup
-  existe ainda, não é só "verificar se está funcionando".
+- **Backup só manual.** O banco fica em volumes do Docker, e a cópia é a de
+  [`infra/docs/backup-oracle.md`](infra/docs/backup-oracle.md), na mesma máquina. `docker compose down -v`
+  apaga tudo, **incluindo a trilha de auditoria** (`KAWASHI_SECURITY_LOG`). Falta backup automático,
+  fora da máquina, e PITR/RMAN.
 - No ambiente de dev, o `mlock` do Vault foi desativado por limitações do Docker Desktop. Reativar em ambiente Linux de produção.
 - A conta pessoal do engenheiro do projeto (`ENGINEER_USER`, ver [`infra/oracle-init/08_engineer_account.sql`](infra/oracle-init/08_engineer_account.sql))
   recebeu `GRANT DBA` (privilégio total) por decisão consciente, enquanto o desenvolvimento é solo.

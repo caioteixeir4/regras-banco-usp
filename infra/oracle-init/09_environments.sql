@@ -56,12 +56,12 @@ ALTER SESSION SET CONTAINER = FREEPDB1;
 -- consegue gravar em nenhum outro ambiente, mesmo que tente.
 -- MAXSIZE em todos: mesma razao do 01_setup_kawashi.sql - sem teto, um erro de
 -- estagiario/dev pode encher o disco da maquina inteira, nao so o ambiente dele.
-CREATE TABLESPACE TS_KAWASHI_ENV_TESTE_DEV   DATAFILE 'ts_kawashi_env_teste_dev.dbf'   SIZE 50M  AUTOEXTEND ON MAXSIZE 1G;
-CREATE TABLESPACE TS_KAWASHI_ENV_TESTE_INFRA DATAFILE 'ts_kawashi_env_teste_infra.dbf' SIZE 50M  AUTOEXTEND ON MAXSIZE 1G;
-CREATE TABLESPACE TS_KAWASHI_ENV_DEV         DATAFILE 'ts_kawashi_env_dev.dbf'         SIZE 50M  AUTOEXTEND ON MAXSIZE 1G;
-CREATE TABLESPACE TS_KAWASHI_ENV_INFRA       DATAFILE 'ts_kawashi_env_infra.dbf'       SIZE 50M  AUTOEXTEND ON MAXSIZE 1G;
-CREATE TABLESPACE TS_KAWASHI_ENV_HOMOLOG     DATAFILE 'ts_kawashi_env_homolog.dbf'     SIZE 50M  AUTOEXTEND ON MAXSIZE 1G;
-CREATE TABLESPACE TS_KAWASHI_ENV_PROD        DATAFILE 'ts_kawashi_env_prod.dbf'        SIZE 100M AUTOEXTEND ON MAXSIZE 2G;
+CREATE TABLESPACE TS_KAWASHI_ENV_TESTE_DEV   DATAFILE '/opt/oracle/oradata/FREE/FREEPDB1/ts_kawashi_env_teste_dev.dbf'   SIZE 50M  AUTOEXTEND ON MAXSIZE 1G;
+CREATE TABLESPACE TS_KAWASHI_ENV_TESTE_INFRA DATAFILE '/opt/oracle/oradata/FREE/FREEPDB1/ts_kawashi_env_teste_infra.dbf' SIZE 50M  AUTOEXTEND ON MAXSIZE 1G;
+CREATE TABLESPACE TS_KAWASHI_ENV_DEV         DATAFILE '/opt/oracle/oradata/FREE/FREEPDB1/ts_kawashi_env_dev.dbf'         SIZE 50M  AUTOEXTEND ON MAXSIZE 1G;
+CREATE TABLESPACE TS_KAWASHI_ENV_INFRA       DATAFILE '/opt/oracle/oradata/FREE/FREEPDB1/ts_kawashi_env_infra.dbf'       SIZE 50M  AUTOEXTEND ON MAXSIZE 1G;
+CREATE TABLESPACE TS_KAWASHI_ENV_HOMOLOG     DATAFILE '/opt/oracle/oradata/FREE/FREEPDB1/ts_kawashi_env_homolog.dbf'     SIZE 50M  AUTOEXTEND ON MAXSIZE 1G;
+CREATE TABLESPACE TS_KAWASHI_ENV_PROD        DATAFILE '/opt/oracle/oradata/FREE/FREEPDB1/ts_kawashi_env_prod.dbf'        SIZE 100M AUTOEXTEND ON MAXSIZE 2G;
 
 -- #########################################################
 -- 2. SCHEMAS DE AMBIENTE - usuarios "donos", ninguem loga neles direto

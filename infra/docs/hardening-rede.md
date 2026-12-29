@@ -50,5 +50,5 @@ O script:
 
 ## Limite
 
-Os arquivos de rede ficam dentro do container (em `/opt/oracle/oradata/dbconfig/FREE/`), como o
-resto do banco, que não tem volume de dados. Se o container for recriado, rode o script de novo.
+Os arquivos de rede ficam em `/opt/oracle/oradata/dbconfig/FREE/`, no volume de dados do Oracle, e
+sobrevivem a recriar o container. Num volume novo (banco do zero), rode o script de novo.

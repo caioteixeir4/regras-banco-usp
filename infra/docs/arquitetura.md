@@ -44,13 +44,11 @@ flowchart TB
 - **A conexão com o banco é cifrada.** O servidor exige AES-256 e conferência SHA-256 em toda
   conexão pela rede, e o listener não aceita ser reconfigurado em tempo de execução
   ([`hardening-rede.md`](hardening-rede.md)). A API e o `sqlplus` negociam sozinhos.
-- **O Oracle não tem volume de dados.** O banco inteiro (ambientes, contas, cadastro, a chave do
-  TDE) mora dentro do próprio container. `docker stop`/`start`/`restart` preservam tudo;
-  **`docker compose down`, ou recriar o container (o que acontece ao mudar a porta ou a imagem),
-  apaga o banco**, e os scripts de `oracle-init` rodam de novo num banco vazio (a chave do TDE e
-  as contas criadas depois se perdem). Por isso a troca da porta para `127.0.0.1` está no arquivo,
-  mas o container que já existia continua publicando para a rede até ser recriado, de forma
-  planejada (item 26 de [`bugs-primeiro-teste.md`](bugs-primeiro-teste.md)).
+- **O Oracle guarda os dados em dois volumes**, `kawashi-oracle-dados` (o banco) e
+  `kawashi-oracle-carteira` (a chave do TDE). `docker compose down` e recriar o container preservam
+  tudo; **`docker compose down -v` apaga o banco**. O container antigo, sem volume, foi
+  trocado em 28/12/2026 ([`backup-oracle.md`](backup-oracle.md)). O do Vault também foi recriado, e nenhuma
+  porta fica aberta para a rede.
 - Os scripts de `oracle-init` só rodam **uma única vez**, no primeiro boot de um container novo.
   Depois disso, mudar um arquivo `.sql` ali não faz efeito sozinho: ele precisa ser aplicado à mão
   no banco que já existe (como foi feito com o `12`) ou o container precisa ser recriado.
@@ -341,9 +339,9 @@ produção o keystore vai para um cofre externo (HSM ou o KMS da nuvem).
 
 ## 2.5 Login da aplicação: LOGIN, SESSAO e os logs de segurança
 
-O login da API é **só por passkey** (WebAuthn): não existe senha de usuário. `13_schema_login.sql`
-cria, por ambiente, dois schemas donos de si mesmos (ninguém loga neles) e duas tabelas no schema de
-log. A API (schema `_APP`) recebe só o que precisa:
+O login da API nasceu **só por passkey** (WebAuthn); desde 25/11/2026 também aceita **senha** com 2FA
+(ver 2.12). `13_schema_login.sql` cria, por ambiente, dois schemas donos de si mesmos (ninguém loga
+neles) e duas tabelas no schema de log. A API (schema `_APP`) recebe só o que precisa:
 
 | Onde | Tabela | A API pode |
 |---|---|---|
@@ -353,7 +351,8 @@ log. A API (schema `_APP`) recebe só o que precisa:
 | `_LOG` | `TENTATIVA_LOGIN`, `LOG_SEGURANCA` | só inserir e ler |
 
 Nenhum `DELETE`. Do banco não sai nada que sirva para entrar: das passkeys só há a chave **pública**;
-de token, convite e código de recuperação, só o SHA-256. A conta de **migração** da API não recebe
+de token, convite e código de recuperação, só o SHA-256 (e, desde o passo 20, da senha só o hash
+Argon2id). A conta de **migração** da API não recebe
 nada: não enxerga nem os e-mails nem as chaves. A chave `USUARIO.PESSOA_ID → PESSOA` cruza schemas e
 só pode existir depois que a migração da API cria a `PESSOA`: por isso quem a liga é a procedure
 `SYS.KAWASHI_LIGAR_LOGIN_PESSOA`, chamada pelo `afterMigrate.sql` da API e executável só pelos schemas
@@ -438,8 +437,10 @@ rotas de negócio de quem ainda não aceitou.
 ## 2.8 Endurecimento da revisão de segurança
 
 `16_endurecimento.sql` fecha o que uma API comprometida conseguiria a mais do que a API normal: sem
-`UPDATE` no `PERFIL`; no `USUARIO`, `UPDATE` só na coluna `ATIVO` (nada de trocar handle ou e-mail);
-e o gatilho `TOKEN_IMUTAVEL_TRG` impede, até para o DBA, desrevogar um token, aumentar o teto dele ou
+`UPDATE` no `PERFIL`; no `USUARIO`, `UPDATE` só na coluna `ATIVO` (nada de trocar handle ou e-mail;
+o passo 20 acrescentou as colunas da senha, do 2FA e dos identificadores, e o `16` passou a revogar o
+`UPDATE` da tabela inteira só se ele ainda existir, para uma nova execução não apagar essas permissões
+por coluna); e o gatilho `TOKEN_IMUTAVEL_TRG` impede, até para o DBA, desrevogar um token, aumentar o teto dele ou
 trocar dono, empresa, escopo ou hash (ORA-20112).
 
 ## 2.9 Convite por e-mail, confirmação com passkey e IPv6 por bloco
@@ -450,7 +451,7 @@ trocar dono, empresa, escopo ou hash (ORA-20112).
 |---|---|---|
 | `CONVITE.ENVIADO_POR_EMAIL` | o segredo foi para o e-mail da própria pessoa, não para quem pediu | não muda depois de criado (ORA-20113) |
 | `USUARIO.EMAIL_CONFIRMADO_EM` | usar um convite que chegou por e-mail prova que a caixa é da pessoa | o gatilho `CONVITE_CONFIRMA_EMAIL_TRG` grava; a API não tem `UPDATE` nessa coluna |
-| `TOKEN.VERIFICADO_EM` | a última vez que a pessoa usou a passkey na sessão; operação sensível exige que seja de menos de `CONFIRMACAO_MINUTOS` | o `TOKEN_IMUTAVEL_TRG`: só para a frente, nunca no futuro, nem pelo DBA (ORA-20112) |
+| `TOKEN.VERIFICADO_EM` | a última vez que a pessoa se confirmou na sessão (com a passkey ou, desde o passo 20, com a senha e o código do 2FA); operação sensível exige que seja de menos de `CONFIRMACAO_MINUTOS` | o `TOKEN_IMUTAVEL_TRG`: só para a frente, nunca no futuro, nem pelo DBA (ORA-20112) |
 | desafio `CONFIRMACAO` | a cerimônia de confirmação, presa ao usuário da sessão | `CK_DESAFIO_FINALIDADE` e `CK_DESAFIO_CADASTRO` |
 | `TENTATIVA_LOGIN.IP_GRUPO` | contar as falhas pelo IPv4 ou pelo bloco /64 do IPv6 | a API calcula; o `BLOQUEIO_IP` guarda o grupo |
 
@@ -478,7 +479,7 @@ sequenceDiagram
 ## 2.10 Convite de vínculo: dar acesso a quem já tem conta em outra empresa
 
 `18_convite_de_vinculo.sql`. O administrador de uma empresa convida quem já tem conta; nada muda até a
-própria pessoa aceitar, entrando com a passkey dela.
+própria pessoa aceitar, entrando na conta dela.
 
 ```mermaid
 sequenceDiagram
@@ -491,7 +492,7 @@ sequenceDiagram
     D->>D: gatilho: hora do banco, VINCULO_CONVIDADO no LOG_PERMISSAO e no LOG_SEGURANCA
     A--)P: e-mail "a empresa B convidou você"
     A-->>G: 202 "enviado para p***@dominio" (sempre igual)
-    P->>A: entra com a passkey e aceita
+    P->>A: entra (passkey ou senha) e aceita
     A->>D: USUARIO_EMPRESA com CONVITE_VINCULO_ID; convite ACEITO por USUARIO:<a pessoa>
     D->>D: gatilho: só o convidado aceita; CONVITE_ACEITO nos dois logs, com o IP
 ```
@@ -523,6 +524,55 @@ acrescenta `1 = 0` a toda consulta, inclusão, alteração e exclusão; para tod
 
 A pesquisa que levou a isso (e aos outros temas: enclaves, criptografia homomórfica, marca d'água) está
 em [`pesquisa-protecoes-avancadas.md`](pesquisa-protecoes-avancadas.md).
+
+## 2.12 Login por senha, 2FA e computador de confiança
+
+`20_login_por_senha.sql` (25/11/2026, idempotente, nos 6 ambientes). Num computador sem Windows Hello e
+sem Bluetooth, a janela de passkey do Windows só oferecia uma chave USB, e entrar ficava difícil demais.
+A passkey continua disponível e continua sendo a forma mais forte; a senha entra ao lado, com 2FA por
+app autenticador (opcional, mas obrigatório para administrador que entra com senha). As regras da
+senha (Argon2id, bloqueio da conta, 2FA) ficam na API; o banco guarda e trava o que precisa:
+
+| Onde | O que | Quem garante |
+|---|---|---|
+| `USUARIO.SENHA_HASH`, `SENHA_ALTERADA_EM` | a senha, só como hash Argon2id; a hora da troca | `CK_USUARIO_SENHA` (só o formato `$argon2id$v=19$m=...`); a hora é posta pelo gatilho `USUARIO_CREDENCIAIS_TRG` |
+| `USUARIO.TOTP_SEGREDO_CIFRADO`, `TOTP_ATIVADO_EM`, `TOTP_ULTIMO_PASSO` | o 2FA: segredo cifrado pela API, quando foi ativado, o último código usado | `CK_USUARIO_TOTP` (só cifrado); a hora da ativação é a do banco (gatilho) |
+| `USUARIO.NOME_USUARIO`, `TELEFONE_CIFRADO`, `TELEFONE_INDICE`, `LOGIN_POR_TELEFONE` | identificadores opcionais | únicos (`UK_USUARIO_NOME_USUARIO`, `UK_USUARIO_TELEFONE`); formato (`CK_USUARIO_NOME_USUARIO`, `CK_USUARIO_TELEFONE`); login pelo celular só com 2FA (`CK_USUARIO_TELEFONE_2FA`) |
+| `_SESSAO.DISPOSITIVO_CONFIAVEL` | o computador de confiança, que dispensa o código do 2FA por `DISPOSITIVO_CONFIAVEL_DIAS` (30); só o SHA-256 do segredo | o gatilho `DISPOSITIVO_CONFIAVEL_TRG`: dono, segredo, origem, criação e prazo não mudam, revogado não volta, nem pelo DBA (ORA-20115) |
+| `LOG_SEGURANCA` | `SENHA_ALTERADA`, `TOTP_ATIVADO`, `TOTP_DESATIVADO`, `IDENTIFICADOR_ALTERADO`, `DISPOSITIVO_CONFIADO`, `DISPOSITIVO_REVOGADO` | os gatilhos gravam sozinhos (o `_SESSAO` ganhou `INSERT` no `LOG_SEGURANCA` para isso); `CONTA_BLOQUEADA` e `SENHA_CONFIRMADA` vêm da API |
+
+A API pode alterar do `USUARIO` só `ATIVO` e as colunas acima, nunca o `HANDLE` nem o e-mail; no
+`DISPOSITIVO_CONFIAVEL`, lê, cria e só altera `ULTIMO_USO_EM` e `REVOGADO_EM`, sem `DELETE`. As listas
+ganharam o convite `REDEFINIR_SENHA`, o desafio `SEGUNDO_FATOR`, as tentativas `SENHA` e
+`SEGUNDO_FATOR` (motivos `SENHA_INVALIDA`, `CODIGO_2FA_INVALIDO`, `CONTA_BLOQUEADA`) e o escopo de token
+`CONFIGURAR_2FA`; os eventos e os motivos de revogação (`SENHA_ALTERADA`, `TOTP_ATIVADO`) ficam nas
+listas únicas do `14_autorizacao.sql`. Cinco parâmetros novos (agora são 16): `SENHA_MIN_CARACTERES`,
+`CONTA_MAX_FALHAS`, `CONTA_BLOQUEIO_MINUTOS`, `DISPOSITIVO_CONFIAVEL_DIAS` e
+`REDEFINICAO_SENHA_MINUTOS`. Testado em `infra/tests/caixa-preta/Test-LoginPorSenha.ps1`.
+
+```mermaid
+sequenceDiagram
+    participant N as Navegador
+    participant B as BFF
+    participant A as API
+    participant D as Banco
+    N->>B: identificador + senha (e o cookie do computador de confiança, se houver)
+    B->>A: /api/auth/senha/login (cookie vira X-Kawashi-Dispositivo)
+    A->>D: confere o Argon2id; conta bloqueada? 2FA ativo? computador de confiança válido?
+    alt 2FA ativo e computador desconhecido
+        A->>D: DESAFIO SEGUNDO_FATOR preso ao usuário
+        A-->>N: segundoFator: true (sem sessão)
+        N->>B: código do app (e "confiar neste computador")
+        B->>A: /api/auth/senha/segundo-fator
+        A->>D: TOTP_ULTIMO_PASSO (o mesmo código não vale de novo); DISPOSITIVO_CONFIAVEL se confiar
+    end
+    A->>D: TOKEN (administrador sem 2FA: escopo CONFIGURAR_2FA)
+    A-->>B: token (+ segredo do computador, que vira cookie HttpOnly)
+    B-->>N: cookie de sessão; o token e o segredo ficam fora da página
+```
+
+**Próxima etapa:** 2FA obrigatório também para as contas do banco da equipe (programadores, infra,
+estagiários), ainda em desenho.
 
 ## 3. Como uma pessoa nova recebe acesso (onboarding via Vault)
 

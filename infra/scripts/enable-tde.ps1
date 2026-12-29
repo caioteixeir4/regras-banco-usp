@@ -25,8 +25,8 @@
       5. ENCRYPT_NEW_TABLESPACES = ALWAYS: toda tablespace criada dali em diante ja nasce cifrada.
       6. Cifra, com o banco no ar, as tablespaces TS_KAWASHI_* e USERS (AES-256).
 
-    ATENCAO - o que nao pode se perder: o diretorio do keystore (dentro do container, em
-    /opt/oracle/admin/FREE/wallet). Sem ele os dados cifrados sao ilegiveis PARA SEMPRE. Em
+    ATENCAO - o que nao pode se perder: o diretorio do keystore (no volume
+    kawashi-oracle-carteira, /opt/oracle/admin/FREE/wallet). Sem ele os dados cifrados sao ilegiveis PARA SEMPRE. Em
     producao o keystore tem backup proprio, separado do backup dos dados, ou fica num cofre
     externo (Oracle Key Vault / HSM).
 

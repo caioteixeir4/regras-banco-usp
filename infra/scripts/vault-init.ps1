@@ -113,6 +113,9 @@ function Invoke-VaultCommand {
 Write-Host "-> Aguardando o Vault responder..."
 $maxTentativas = 15
 $ok = $false
+# Com 'Stop', o PowerShell 5.1 trata a primeira "connection refused" (stderr do docker) como erro fatal
+# e aborta o script, em vez de tentar de novo.
+$ErrorActionPreference = 'Continue'
 for ($i = 0; $i -lt $maxTentativas; $i++) {
     $status = docker exec kawashi-vault vault status -format=json 2>&1
     if ($LASTEXITCODE -eq 0 -or $status -match '"sealed"\s*:\s*false') {
@@ -121,6 +124,7 @@ for ($i = 0; $i -lt $maxTentativas; $i++) {
     }
     Start-Sleep -Seconds 2
 }
+$ErrorActionPreference = 'Stop'
 if (-not $ok) {
     throw "Vault nao respondeu apos $maxTentativas tentativas. Confirme que 'docker compose up' esta rodando e que o container 'kawashi-vault' esta saudavel (docker logs kawashi-vault)."
 }

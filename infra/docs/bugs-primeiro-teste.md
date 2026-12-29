@@ -741,6 +741,15 @@ container. Recriar apagaria ambientes, contas, cadastro e a chave do TDE. Por is
 arquivo, mas o container atual continua publicando para a rede até uma recriação planejada (com o
 banco preservado ou reconstruído de propósito). Até lá, a rotina diária mantém o alerta.
 
+**Oracle resolvido (28/12/2026).** O compose ganhou os volumes, e o container foi trocado depois de a
+cópia ser conferida num container separado (162 tabelas, 5.087 linhas, os mesmos objetos, keystore aberto). Só `oradata`
+não bastaria: os `ts_kawashi_*.dbf` ficavam em `dbhomeFree/dbs`, porque os scripts os criavam sem
+caminho, e a carteira do TDE em `admin/`. O passo a passo está em
+[`backup-oracle.md`](backup-oracle.md). O Vault foi recriado no mesmo dia, só em
+`127.0.0.1`. Nisso apareceu um defeito do `vault-init.ps1`: a espera pelo Vault abortava na primeira
+"connection refused" (com `ErrorActionPreference = 'Stop'`, o PowerShell 5.1 trata o stderr como erro
+fatal). Corrigido e testado com o Vault recém-reiniciado.
+
 ## 27. (bug real) A busca das sessões abertas por proxy no desligamento não achava nada
 
 **Sintoma.** No primeiro teste do `remove-team-member.ps1`, a sessão aberta por proxy continuava
