@@ -134,6 +134,23 @@ COMMIT;
     $eventos = Get-Eventos $u1
     $results += New-TestResult -Name "Trocar senha, ativar o 2FA e mudar identificador foram sozinhos para o LOG_SEGURANCA (gatilho), sem a API registrar nada" -Passed (($eventos -match 'SENHA_ALTERADA') -and ($eventos -match 'TOTP_ATIVADO') -and ($eventos -match 'IDENTIFICADOR_ALTERADO')) -Details $eventos
 
+    # --- o CHECK nao aceita o que da NULL ------------------------------------------------------------------------
+    $sem2faSegredo = Invoke-Como $api "UPDATE $L.USUARIO SET TOTP_SEGREDO_CIFRADO = NULL WHERE ID = $u1;"
+    $ativaSemSegredo = Invoke-Como $api "UPDATE $L.USUARIO SET TOTP_ATIVADO_EM = SYS_EXTRACT_UTC(SYSTIMESTAMP) WHERE ID = $u2;"
+    $meioTelefone = Invoke-Como $api "UPDATE $L.USUARIO SET TELEFONE_CIFRADO = 'v1:' || RPAD('t', 40, 't') WHERE ID = $u2;"
+    $results += New-TestResult -Name "2FA ativo sem segredo e celular pela metade (so o cifrado, sem a impressao digital) sao recusados (ORA-02290)" -Passed (($sem2faSegredo -match 'ORA-02290') -and ($ativaSemSegredo -match 'ORA-02290') -and ($meioTelefone -match 'ORA-02290')) -Details "$sem2faSegredo`n$ativaSemSegredo`n$meioTelefone"
+
+    $trocaSegredo = Invoke-Como $api "UPDATE $L.USUARIO SET TOTP_SEGREDO_CIFRADO = 'v1:' || RPAD('z', 60, 'z') WHERE ID = $u1;`nCOMMIT;"
+    $logDaTroca = Invoke-Sys "SELECT 'D=' || DETALHE FROM $G.LOG_SEGURANCA WHERE USUARIO_ID = $u1 AND EVENTO = 'TOTP_ATIVADO' ORDER BY ORDEM DESC FETCH FIRST 1 ROW ONLY;"
+    $results += New-TestResult -Name "Trocar o segredo do 2FA com ele ja ativo (quem troca passa a ter os codigos) nao passa em silencio: vai para o LOG_SEGURANCA" -Passed (($trocaSegredo -notmatch 'ORA-') -and ($logDaTroca -match 'D=segredo trocado')) -Details "$trocaSegredo`n$logDaTroca"
+
+    # --- token: motivo e confirmacao ------------------------------------------------------------------------------
+    $hashV = Get-Hash "$marca-v"
+    $futuro = Invoke-Como $api "INSERT INTO $S.TOKEN (USUARIO_ID, TOKEN_HASH, EXPIRA_EM, EXPIRA_ABSOLUTO_EM, VERIFICADO_EM) VALUES ($u2, '$hashV', SYS_EXTRACT_UTC(SYSTIMESTAMP) + INTERVAL '15' MINUTE, SYS_EXTRACT_UTC(SYSTIMESTAMP) + INTERVAL '8' HOUR, SYS_EXTRACT_UTC(SYSTIMESTAMP) + INTERVAL '7' HOUR);`nCOMMIT;"
+    $confirmadoEm = Invoke-Sys "SELECT 'V=' || CASE WHEN VERIFICADO_EM <= SYS_EXTRACT_UTC(SYSTIMESTAMP) THEN 'agora' ELSE 'futuro' END FROM $S.TOKEN WHERE TOKEN_HASH = '$hashV';"
+    $semMotivo = Invoke-Como $api "UPDATE $S.TOKEN SET REVOGADO_EM = SYS_EXTRACT_UTC(SYSTIMESTAMP) WHERE TOKEN_HASH = '$hashV';"
+    $results += New-TestResult -Name "Token: a confirmacao recente nao nasce no futuro (o gatilho poe a hora do banco) e revogar sem dizer o motivo e recusado (ORA-02290)" -Passed (($futuro -notmatch 'ORA-') -and ($confirmadoEm -match 'V=agora') -and ($semMotivo -match 'ORA-02290')) -Details "$futuro`n$confirmadoEm`n$semMotivo"
+
     # --- computador de confianca ----------------------------------------------------------------------------
     $dispHash = Get-Hash "$marca-d"
     $confia = Invoke-Como $api "INSERT INTO $S.DISPOSITIVO_CONFIAVEL (USUARIO_ID, TOKEN_HASH, NOME, IP_ORIGEM, EXPIRA_EM, REVOGADO_EM) VALUES ($u1, '$dispHash', 'Chrome no Windows', '203.0.113.9', SYS_EXTRACT_UTC(SYSTIMESTAMP) + INTERVAL '30' DAY, SYS_EXTRACT_UTC(SYSTIMESTAMP));`nCOMMIT;"

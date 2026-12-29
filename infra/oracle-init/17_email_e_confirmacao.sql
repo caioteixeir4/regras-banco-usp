@@ -95,9 +95,14 @@ DECLARE
             executar('ALTER TABLE ' || v_sessao || '.TOKEN ADD (VERIFICADO_EM TIMESTAMP(6))');
         END IF;
         executar('CREATE OR REPLACE TRIGGER ' || v_sessao || '.TOKEN_IMUTAVEL_TRG
-            BEFORE UPDATE ON ' || v_sessao || '.TOKEN
+            BEFORE INSERT OR UPDATE ON ' || v_sessao || '.TOKEN
             FOR EACH ROW
             BEGIN
+                IF INSERTING THEN
+                    -- A confirmacao nao nasce no futuro (valeria por mais tempo que o permitido).
+                    :NEW.VERIFICADO_EM := LEAST(:NEW.VERIFICADO_EM, ' || v_agora || ');
+                    RETURN;
+                END IF;
                 IF :OLD.REVOGADO_EM IS NOT NULL
                    AND (:NEW.REVOGADO_EM IS NULL OR :NEW.REVOGADO_EM <> :OLD.REVOGADO_EM
                         OR NVL(:NEW.MOTIVO_REVOGACAO, ''-'') <> :OLD.MOTIVO_REVOGACAO) THEN

@@ -213,7 +213,8 @@ BEGIN
                                             ROW_NUMBER() OVER (PARTITION BY a.os_process ORDER BY a.event_timestamp DESC) AS rn
                                        FROM unified_audit_trail a
                                       WHERE a.action_name = 'LOGON'
-                                        AND a.event_timestamp > SYSTIMESTAMP - INTERVAL '1' DAY) ult
+                                        -- desde a subida do banco: nenhuma sessao viva e mais velha que ela
+                                        AND a.event_timestamp > (SELECT CAST(startup_time AS TIMESTAMP) - INTERVAL '1' DAY FROM v$instance)) ult
                               WHERE ult.rn = 1
                                 AND ult.os_process = pp.spid
                                 AND ult.dbusername = ss.username
@@ -285,20 +286,24 @@ CREATE OR REPLACE VIEW V_KAWASHI_CONTA_LIBERACOES AS
 SELECT u.username AS USERNAME, 'AMBIENTE' AS TIPO_LIBERACAO, p.client AS LIBERACAO,
        'entra nesse schema por proxy: ' || u.username || '[' || p.client || ']' AS DETALHE
   FROM dba_users u JOIN dba_proxies p ON p.proxy = u.username
- WHERE u.profile LIKE 'KAWASHI\_%' ESCAPE '\'
+ WHERE (u.profile LIKE 'KAWASHI\_%' ESCAPE '\' OR (u.oracle_maintained = 'N' AND u.username NOT LIKE 'KAWASHI\_ENV\_%' ESCAPE '\'
+        AND NOT (u.username = 'PDBADMIN' AND u.account_status LIKE '%LOCKED%')))
 UNION ALL
 SELECT u.username, 'ROLE', r.granted_role,
        CASE WHEN r.admin_option = 'YES' THEN 'pode repassar a role' ELSE 'role concedida' END
   FROM dba_users u JOIN dba_role_privs r ON r.grantee = u.username
- WHERE u.profile LIKE 'KAWASHI\_%' ESCAPE '\'
+ WHERE (u.profile LIKE 'KAWASHI\_%' ESCAPE '\' OR (u.oracle_maintained = 'N' AND u.username NOT LIKE 'KAWASHI\_ENV\_%' ESCAPE '\'
+        AND NOT (u.username = 'PDBADMIN' AND u.account_status LIKE '%LOCKED%')))
 UNION ALL
 SELECT u.username, 'PRIVILEGIO', s.privilege, 'privilegio de sistema concedido direto'
   FROM dba_users u JOIN dba_sys_privs s ON s.grantee = u.username
- WHERE u.profile LIKE 'KAWASHI\_%' ESCAPE '\'
+ WHERE (u.profile LIKE 'KAWASHI\_%' ESCAPE '\' OR (u.oracle_maintained = 'N' AND u.username NOT LIKE 'KAWASHI\_ENV\_%' ESCAPE '\'
+        AND NOT (u.username = 'PDBADMIN' AND u.account_status LIKE '%LOCKED%')))
 UNION ALL
 SELECT u.username, 'OBJETO', t.privilege || ' em ' || t.owner || '.' || t.table_name, 'permissao direta em um objeto'
   FROM dba_users u JOIN dba_tab_privs t ON t.grantee = u.username
- WHERE u.profile LIKE 'KAWASHI\_%' ESCAPE '\';
+ WHERE (u.profile LIKE 'KAWASHI\_%' ESCAPE '\' OR (u.oracle_maintained = 'N' AND u.username NOT LIKE 'KAWASHI\_ENV\_%' ESCAPE '\'
+        AND NOT (u.username = 'PDBADMIN' AND u.account_status LIKE '%LOCKED%')));
 
 COMMENT ON TABLE V_KAWASHI_CONTA_LIBERACOES IS 'Uma linha por liberacao de cada conta (ambiente via proxy, role, privilegio de sistema, permissao em objeto), lida ao vivo do dicionario.';
 
@@ -326,7 +331,10 @@ WITH limite AS (
 banco AS (
     SELECT username, profile, account_status, password_change_date, expiry_date, last_login, created
       FROM dba_users
-     WHERE profile LIKE 'KAWASHI\_%' ESCAPE '\'
+     -- Conta criada a mao, fora dos perfis Kawashi (cai no perfil DEFAULT), TAMBEM aparece: e a que mais
+     -- interessa. De fora: os schemas dos ambientes (sem senha) e a PDBADMIN do Oracle, enquanto trancada.
+     WHERE (profile LIKE 'KAWASHI\_%' ESCAPE '\' OR (oracle_maintained = 'N' AND username NOT LIKE 'KAWASHI\_ENV\_%' ESCAPE '\'
+        AND NOT (username = 'PDBADMIN' AND account_status LIKE '%LOCKED%')))
 ),
 liberacoes AS (
     SELECT username,

@@ -30,6 +30,7 @@ $infra = New-ThrowawayUsername -Prefix 'TST_VPDI'
 $dev = New-ThrowawayUsername -Prefix 'TST_VPDD'
 # Senha descartavel, so deste teste (nunca aparece): letras, numeros e simbolo, como a politica de senha pede.
 $senha = 'Vpd_' + [guid]::NewGuid().ToString('N').Substring(0, 16) + '#9a'
+$job = 'TST_VPD_JOB_' + (Get-Random -Maximum 999999)
 $tabelas = @('EMPRESA', 'FILIAL', 'PESSOA', 'CONTATO', 'ENDERECO')
 
 function Invoke-Sys {
@@ -78,6 +79,26 @@ SELECT 'OK' FROM dual;
     $insere = Invoke-Como $connInfra "INSERT INTO $amb.EMPRESA (CNPJ, RAZAO_SOCIAL) VALUES ('11222333000181', 'Infra tentando');"
     $altera = Invoke-Como $connInfra "UPDATE $amb.PESSOA SET NOME = 'alterado pela infra';"
     $results += New-TestResult -Name "A pessoa de Infra nao insere (ORA-28115, violacao da politica) e o UPDATE nao acha nenhuma linha (0 linhas)" -Passed (($insere -match 'ORA-28115') -and ($altera -match '0 rows updated')) -Details "$insere`n$altera"
+
+    # --- nem por um job ----------------------------------------------------------------------------------
+    # Um job do schema do ambiente roda SEM proxy: a sessao nao tem pessoa. Copiar as linhas por ele nao pode funcionar.
+    $porJob = Invoke-Sys @"
+SET SERVEROUTPUT ON
+DECLARE
+    v_status VARCHAR2(30); v_saida VARCHAR2(4000);
+BEGIN
+    DBMS_SCHEDULER.CREATE_JOB(job_name => '$amb.$job', job_type => 'PLSQL_BLOCK', enabled => TRUE, auto_drop => TRUE,
+        job_action => 'DECLARE n NUMBER; BEGIN SELECT COUNT(*) INTO n FROM $amb.PESSOA; DBMS_OUTPUT.PUT_LINE(''VISTAS='' || n); END;');
+    FOR i IN 1 .. 30 LOOP
+        SELECT MAX(status), MAX(output) INTO v_status, v_saida FROM dba_scheduler_job_run_details WHERE owner = '$amb' AND job_name = '$job';
+        EXIT WHEN v_status IS NOT NULL;
+        DBMS_SESSION.SLEEP(1);
+    END LOOP;
+    DBMS_OUTPUT.PUT_LINE('J=' || v_status || ' ' || v_saida);
+END;
+/
+"@
+    $results += New-TestResult -Name "Um job criado no schema do ambiente (sessao sem pessoa por tras) tambem le 0 linhas: a Infra nao copia os dados por ele" -Passed ($temLinhas -and ($porJob -match 'J=SUCCEEDED VISTAS=0')) -Details $porJob
 
     # --- nem tira a politica ---------------------------------------------------------------------------
     $tira = Invoke-Como $connInfra "EXEC DBMS_RLS.DROP_POLICY('$amb', 'PESSOA', 'KAWASHI_INFRA_NAO_VE');"

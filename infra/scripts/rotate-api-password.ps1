@@ -97,6 +97,19 @@ function Invoke-SqlPlus {
     return ($saida -join "`n")
 }
 
+# Sorteio criptografico: o Get-Random do PowerShell 5.1 e previsivel e nao serve para senha.
+function Get-Sorteado {
+    param([object[]]$De)
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $b = New-Object byte[] 4
+        # Descarta a sobra da divisao, para todo item ter a mesma chance.
+        $limite = [uint32]::MaxValue - ([uint32]::MaxValue % $De.Count)
+        do { $rng.GetBytes($b); $n = [BitConverter]::ToUInt32($b, 0) } while ($n -ge $limite)
+        return $De[$n % $De.Count]
+    } finally { $rng.Dispose() }
+}
+
 # Mantido em sincronia com create-api-account.ps1 (sem "@", que quebra a connect string).
 function New-StrongPassword {
     param([int]$Length = 24, [string]$AvoidSubstring)
@@ -104,9 +117,9 @@ function New-StrongPassword {
     $specialSet = [char[]]'!%^*-_=+?'
     $allSets = $upperSet + $lowerSet + $digitSet + $specialSet
     do {
-        $required = @(($upperSet | Get-Random), ($lowerSet | Get-Random), ($digitSet | Get-Random), ($specialSet | Get-Random))
-        $filler = 1..($Length - $required.Count) | ForEach-Object { $allSets | Get-Random }
-        $password = -join (($required + $filler) | Sort-Object { Get-Random })
+        $required = @((Get-Sorteado $upperSet), (Get-Sorteado $lowerSet), (Get-Sorteado $digitSet), (Get-Sorteado $specialSet))
+        $filler = 1..($Length - $required.Count) | ForEach-Object { Get-Sorteado $allSets }
+        $password = -join (($required + $filler) | Sort-Object { Get-Sorteado (0..65535) })
     } while ($AvoidSubstring -and $password.ToUpper().Contains($AvoidSubstring.ToUpper()))
     return $password
 }
@@ -175,6 +188,18 @@ if ($status -match 'ROLLOVER') {
 }
 
 # ---------------------------------------------------------------------------
+# A senha nova tem onde ficar? Sem Vault e sem .env ela se perderia depois de trocada no Oracle.
+# ---------------------------------------------------------------------------
+$anterior = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+docker exec -e VAULT_TOKEN=$VaultToken kawashi-vault vault kv put "kawashi-secrets/teste-de-escrita" "ok=1" 2>&1 | Out-Null
+$vaultGrava = ($LASTEXITCODE -eq 0)
+if ($vaultGrava) { docker exec -e VAULT_TOKEN=$VaultToken kawashi-vault vault kv metadata delete "kawashi-secrets/teste-de-escrita" 2>&1 | Out-Null }
+$ErrorActionPreference = $anterior
+if (-not $vaultGrava -and -not $OutEnvFile) {
+    throw "O Vault nao esta aceitando gravacao (esta no ar? rode vault-init.ps1) e nao ha -OutEnvFile: a senha nova se perderia. Nada foi trocado."
+}
+
+# ---------------------------------------------------------------------------
 # 1. Oracle
 # ---------------------------------------------------------------------------
 $senha = New-StrongPassword -Length 24 -AvoidSubstring $Username
@@ -218,6 +243,10 @@ if ($OutEnvFile) {
 if ($Imediata) {
     $r = Invoke-SqlPlus $conexao "ALTER SESSION SET CONTAINER = FREEPDB1;`nALTER USER $Username EXPIRE PASSWORD ROLLOVER PERIOD;`nEXIT;`n"
     if ($r -match 'ORA-\d{5}') { throw "A senha nova foi gravada, mas encerrar a antiga falhou:`n$r" }
+}
+if (-not $okVault -and -not $OutEnvFile) {
+    # O Vault caiu no meio: melhor a senha na tela de quem administra do que perdida.
+    Write-Host "   ATENCAO: a senha nova nao ficou guardada em lugar nenhum. Anote agora: $senha" -ForegroundColor Red
 }
 $senha = $null
 

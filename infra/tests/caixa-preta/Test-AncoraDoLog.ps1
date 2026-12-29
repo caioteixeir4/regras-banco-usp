@@ -106,6 +106,16 @@ try {
     $r = Invoke-Ancora 'Conferir'
     $results += New-TestResult -Name "Linhas NOVAS depois da ancora nao sao divergencia: o log pode crescer" -Passed ($r.Codigo -eq 0) -Details $r.Saida
 
+    # --- sem conseguir ler o Vault, nao ha OK ---------------------------------------
+    $envErrado = Join-Path ([System.IO.Path]::GetTempPath()) "$marca.env"
+    try {
+        $linhasEnv = [System.IO.File]::ReadAllLines((Resolve-Path $EnvFile)) | ForEach-Object { if ($_ -match '^\s*VAULT_DEV_ROOT_TOKEN_ID\s*=') { 'VAULT_DEV_ROOT_TOKEN_ID=token-errado' } else { $_ } }
+        [System.IO.File]::WriteAllLines($envErrado, $linhasEnv)
+        $saidaErrada = (powershell -NoProfile -ExecutionPolicy Bypass -File $ancorar -Acao Conferir -Ambiente TESTE_INFRA -EnvFile $envErrado 2>&1 | ForEach-Object { "$_" }) -join "`n"
+        $codigoErrado = $LASTEXITCODE
+    } finally { Remove-Item $envErrado -Force -ErrorAction SilentlyContinue }
+    $results += New-TestResult -Name "Conferir com o Vault inacessivel (token errado) FALHA em vez de dizer 'sem ancora ainda': nao da OK sem ter conferido" -Passed (($codigoErrado -ne 0) -and ($saidaErrada -match 'nada foi conferido') -and ($saidaErrada -notmatch '\[OK\]')) -Details "codigo=$codigoErrado`n$saidaErrada"
+
     # --- o ataque que o encadeamento sozinho nao pega ------------------------------
     Invoke-Dba "UPDATE $log.LOG_ALTERACAO SET REGISTRO_ID = 999 WHERE ORDEM = $ordemAncorada;`nCOMMIT;" | Out-Null
     Invoke-RecalculoDaCorrente -APartirDe $ordemAncorada

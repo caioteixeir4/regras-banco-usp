@@ -202,6 +202,19 @@ function Get-DotEnv {
     return $map
 }
 
+# Sorteio criptografico: o Get-Random do PowerShell 5.1 e previsivel e nao serve para senha.
+function Get-Sorteado {
+    param([object[]]$De)
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $b = New-Object byte[] 4
+        # Descarta a sobra da divisao, para todo item ter a mesma chance.
+        $limite = [uint32]::MaxValue - ([uint32]::MaxValue % $De.Count)
+        do { $rng.GetBytes($b); $n = [BitConverter]::ToUInt32($b, 0) } while ($n -ge $limite)
+        return $De[$n % $De.Count]
+    } finally { $rng.Dispose() }
+}
+
 function New-StrongPassword {
     param(
         [int]$Length = 16,
@@ -223,14 +236,14 @@ function New-StrongPassword {
 
     do {
         $required = @(
-            ($upperSet   | Get-Random)
-            ($lowerSet   | Get-Random)
-            ($digitSet   | Get-Random)
-            ($specialSet | Get-Random)
+            (Get-Sorteado $upperSet)
+            (Get-Sorteado $lowerSet)
+            (Get-Sorteado $digitSet)
+            (Get-Sorteado $specialSet)
         )
         $fillCount = $Length - $required.Count
-        $filler = 1..$fillCount | ForEach-Object { $allSets | Get-Random }
-        $password = -join (($required + $filler) | Sort-Object { Get-Random })
+        $filler = 1..$fillCount | ForEach-Object { Get-Sorteado $allSets }
+        $password = -join (($required + $filler) | Sort-Object { Get-Sorteado (0..65535) })
     } while ($AvoidSubstring -and $password.ToUpper().Contains($AvoidSubstring.ToUpper()))
 
     return $password
@@ -250,6 +263,23 @@ $VaultToken       = $envMap['VAULT_DEV_ROOT_TOKEN_ID']
 
 $TempDbPassword    = New-StrongPassword -Length 16 -AvoidSubstring $Username
 $TempVaultPassword = New-StrongPassword -Length 16
+
+# Roda o vault no container; se falhar, para com a mensagem (sem isto, a conta do Oracle ficaria criada
+# com uma senha temporaria que ninguem tem, e o script diria "sucesso").
+function Invoke-Vault {
+    param([string]$Etapa, [string[]]$Argumentos)
+    $anterior = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $saida = (docker exec -e VAULT_TOKEN=$VaultToken kawashi-vault vault @Argumentos 2>&1 | ForEach-Object { "$_" }) -join "`n"
+    $codigo = $LASTEXITCODE
+    $ErrorActionPreference = $anterior
+    if ($codigo -ne 0) { throw "Vault: falha ao $Etapa.`n$saida" }
+    return $saida
+}
+
+# O Vault e conferido ANTES do CREATE USER, com um segredo de prova num caminho que nao e de ninguem.
+Invoke-Vault 'gravar segredos (esta no ar? foi recriado? rode vault-init.ps1). Nenhuma conta foi criada' `
+    @('kv', 'put', 'kawashi-secrets/teste-de-escrita', 'prova=1') | Out-Null
+Invoke-Vault 'apagar o segredo de prova' @('kv', 'metadata', 'delete', 'kawashi-secrets/teste-de-escrita') | Out-Null
 
 # ---------------------------------------------------------------------------
 # 1. Criacao do usuario no Oracle
@@ -310,7 +340,8 @@ path "auth/userpass/users/$Username" {
 }
 "@
 
-Write-VaultPolicy -VaultToken $VaultToken -PolicyName $policyName -PolicyHcl $policyHcl | Out-Null
+$saidaPolicy = (Write-VaultPolicy -VaultToken $VaultToken -PolicyName $policyName -PolicyHcl $policyHcl) -join "`n"
+if ($LASTEXITCODE -ne 0) { throw "Vault: falha ao gravar a policy $policyName.`n$saidaPolicy" }
 
 # Habilita o metodo de login userpass uma unica vez (ignora erro se ja existir).
 # CORRIGIDO (achado testando ao vivo): docker exec retorna a saida como um
@@ -321,20 +352,17 @@ Write-VaultPolicy -VaultToken $VaultToken -PolicyName $policyName -PolicyHcl $po
 # antes de comparar, o -notmatch passa a checar o conteudo inteiro de uma vez.
 $authList = (docker exec -e VAULT_TOKEN=$VaultToken kawashi-vault vault auth list -format=json 2>&1) -join "`n"
 if ($authList -notmatch 'userpass/') {
-    docker exec -e VAULT_TOKEN=$VaultToken kawashi-vault vault auth enable userpass | Out-Null
+    Invoke-Vault 'ligar o login userpass' @('auth', 'enable', 'userpass') | Out-Null
 }
 
-docker exec -e VAULT_TOKEN=$VaultToken kawashi-vault vault write "auth/userpass/users/$Username" `
-    password=$TempVaultPassword policies=$policyName | Out-Null
+Invoke-Vault 'criar o login da pessoa' @('write', "auth/userpass/users/$Username", "password=$TempVaultPassword", "policies=$policyName") | Out-Null
 
 # ---------------------------------------------------------------------------
 # 3. Senha temporaria do Oracle guardada no proprio Vault (nunca em .env)
 # ---------------------------------------------------------------------------
-docker exec -e VAULT_TOKEN=$VaultToken kawashi-vault vault kv put "kawashi-secrets/onboarding/$Username" `
-    db_username=$Username `
-    db_password=$TempDbPassword `
-    oracle_service="kawashi-oracle:1521/FREEPDB1" `
-    note="Senha temporaria - expira no primeiro login no Oracle. Delete este segredo depois de ler." | Out-Null
+Invoke-Vault 'guardar a senha temporaria' @('kv', 'put', "kawashi-secrets/onboarding/$Username", "db_username=$Username",
+    "db_password=$TempDbPassword", 'oracle_service=kawashi-oracle:1521/FREEPDB1',
+    'note=Senha temporaria - expira no primeiro login no Oracle. Delete este segredo depois de ler.') | Out-Null
 
 # ---------------------------------------------------------------------------
 # Resumo para o admin repassar com seguranca (nao cole isso em chat aberto/commit)

@@ -28,15 +28,17 @@ $results = @()
 # isso DBA_OBJECTS (todo o banco) em vez de ALL_OBJECTS (so o que o usuario
 # atual enxerga). Precisa de "/ as sysdba" pra ver os de SYS sem restricao.
 $sqlInvalidos = @'
+ALTER SESSION SET CONTAINER = FREEPDB1;
 SET PAGESIZE 200
 SET FEEDBACK ON
 SET LINESIZE 200
+SELECT 'VISTOS=' || COUNT(*) FROM dba_objects WHERE owner LIKE 'KAWASHI%' OR object_name LIKE 'KAWASHI%';
 SELECT owner, object_name, object_type, status FROM dba_objects
-WHERE object_name LIKE 'KAWASHI%' AND status != 'VALID';
+WHERE (owner LIKE 'KAWASHI%' OR object_name LIKE 'KAWASHI%') AND status != 'VALID';
 EXIT;
 '@
 $outInvalidos = (Invoke-SqlPlus -ConnectString '/ as sysdba' -Sql $sqlInvalidos) -join "`n"
-$results += New-TestResult -Name "Nenhum objeto KAWASHI_* esta INVALID em todo o banco" -Passed ($outInvalidos -match 'no rows selected') -Details $(if ($outInvalidos -notmatch 'no rows selected') { $outInvalidos })
+$results += New-TestResult -Name "Nenhum objeto do projeto (nome ou schema KAWASHI_*) esta INVALID no FREEPDB1, e a consulta enxergou os objetos" -Passed (($outInvalidos -match 'no rows selected') -and ($outInvalidos -match 'VISTOS=\d{3,}')) -Details $(if ($outInvalidos -notmatch 'no rows selected') { $outInvalidos })
 
 $sqlJobs = @'
 SET PAGESIZE 0
@@ -52,7 +54,7 @@ $results += New-TestResult -Name "KAWASHI_INDEX_REBUILD_JOB existe e esta ENABLE
 # Nao basta estar "enabled" (Test-ProfileEHardeningInternals ja cobre
 # parametros estaticos) - roda os dois jobs AGORA sob demanda e confirma que
 # uma execucao de verdade termina com sucesso, nao so que estao cadastrados.
-foreach ($job in 'KAWASHI_DB_MAINTENANCE_JOB', 'KAWASHI_INDEX_REBUILD_JOB') {
+foreach ($job in 'KAWASHI_DB_MAINTENANCE_JOB', 'KAWASHI_INDEX_REBUILD_JOB', 'KAWASHI_AUDIT_RETENCAO_JOB') {
     # Os jobs foram criados pelo bootstrap rodando como SYS (ver 07_maintenance_jobs.sql),
     # entao sao donos de SYS. Mesma restricao ja vista em KAWASHI_PASSWORD_VERIFY
     # e KAWASHI_SECURITY_LOG (O7_DICTIONARY_ACCESSIBILITY): mesmo com DBA_SCHEDULER_JOBS
@@ -68,6 +70,10 @@ EXIT;
     $outRun = (Invoke-SqlPlus -ConnectString '/ as sysdba' -Sql $sqlRun) -join "`n"
     $results += New-TestResult -Name "$job roda sob demanda sem erro (DBMS_SCHEDULER.RUN_JOB)" -Passed ($outRun -match 'PL/SQL procedure successfully completed') -Details $(if ($outRun -notmatch 'PL/SQL procedure successfully completed') { $outRun })
 }
+
+# O corte da retencao da auditoria tem de estar em ~90 dias atras HOJE (parado no dia da instalacao, a purga nao apagaria mais nada).
+$outCorte = (Invoke-SqlPlus -ConnectString '/ as sysdba' -Sql "SET PAGESIZE 0`nSET FEEDBACK OFF`nALTER SESSION SET CONTAINER = FREEPDB1;`nSELECT 'DIAS=' || ROUND(CAST(SYS_EXTRACT_UTC(SYSTIMESTAMP) AS DATE) - CAST(MAX(last_archive_ts) AS DATE)) FROM dba_audit_mgmt_last_arch_ts WHERE audit_trail LIKE 'UNIFIED%';`nEXIT;`n") -join "`n"
+$results += New-TestResult -Name "O corte da retencao do Unified Audit anda com o tempo: esta em 90 dias atras" -Passed ($outCorte -match 'DIAS=90\b') -Details $outCorte
 
 $results | ForEach-Object { Write-TestResult -Result $_ }
 return $results

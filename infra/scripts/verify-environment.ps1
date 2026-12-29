@@ -84,6 +84,8 @@ Write-Host "-> Checando objetos PL/SQL invalidos..."
 $sqlObjetos = @"
 SET PAGESIZE 200
 SET LINESIZE 200
+SELECT 'TOTAL_INVALIDOS=' || COUNT(*) FROM all_objects
+WHERE owner IN ('SYS') AND object_name LIKE 'KAWASHI%' AND status != 'VALID';
 SELECT object_type, object_name, status FROM all_objects
 WHERE owner IN ('SYS') AND object_name LIKE 'KAWASHI%' AND status != 'VALID';
 SELECT type, name, line, position, text FROM all_errors
@@ -101,10 +103,13 @@ Write-Host $objetosOutput
 # linha sem 'KAWASHI'), o que mascararia um objeto invalido de verdade.
 # Juntar numa string antes de comparar resolve.
 $objetosOutputStr = $objetosOutput -join "`n"
-if ($objetosOutputStr -match 'no rows selected' -or $objetosOutputStr -notmatch '\bKAWASHI') {
+# So o numero prova que a consulta rodou: um erro de login (ORA-01017) nao pode sair verde.
+$falhou = $false
+if ($objetosOutputStr -match 'TOTAL_INVALIDOS=0\b') {
     Write-Host "   Nenhum objeto KAWASHI_* invalido encontrado." -ForegroundColor Green
 } else {
-    Write-Host "   ATENCAO: revise a saida acima - pode haver objeto invalido." -ForegroundColor Yellow
+    $falhou = $true
+    Write-Host "   ATENCAO: ha objeto invalido, ou a consulta nem rodou. Revise a saida acima." -ForegroundColor Red
 }
 
 # ---------------------------------------------------------------------------
@@ -129,8 +134,10 @@ EXIT;
 
 $jobsOutput = Invoke-SqlPlus -ConnectString $connectString -Sql $sqlJobs
 Write-Host $jobsOutput
+if (($jobsOutput -join "`n") -match 'ORA-\d{5}|SP2-\d{4}') { $falhou = $true }
 
 Write-Host ""
 Write-Host "== Verificacao concluida - revise a saida acima manualmente == " -ForegroundColor Cyan
 Write-Host "Nenhuma linha em 'all_objects'/'all_errors' e o resultado ideal para o passo 1."
 Write-Host "Os dois jobs devem aparecer com ENABLED = TRUE no passo 3 (execucoes so aparecem apos o primeiro horario agendado)."
+if ($falhou) { exit 1 }

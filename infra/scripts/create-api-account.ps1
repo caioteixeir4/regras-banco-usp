@@ -127,6 +127,19 @@ function Get-DotEnv {
     return $map
 }
 
+# Sorteio criptografico: o Get-Random do PowerShell 5.1 e previsivel e nao serve para senha.
+function Get-Sorteado {
+    param([object[]]$De)
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $b = New-Object byte[] 4
+        # Descarta a sobra da divisao, para todo item ter a mesma chance.
+        $limite = [uint32]::MaxValue - ([uint32]::MaxValue % $De.Count)
+        do { $rng.GetBytes($b); $n = [BitConverter]::ToUInt32($b, 0) } while ($n -ge $limite)
+        return $De[$n % $De.Count]
+    } finally { $rng.Dispose() }
+}
+
 # Mantido em sincronia de proposito com create-team-member.ps1 (os scripts de infra/scripts sao
 # autocontidos, sem biblioteca compartilhada). Sem "@" no conjunto de especiais: e o separador
 # do Easy Connect ("usuario/senha@host") e quebraria a connect string.
@@ -143,14 +156,14 @@ function New-StrongPassword {
 
     do {
         $required = @(
-            ($upperSet   | Get-Random)
-            ($lowerSet   | Get-Random)
-            ($digitSet   | Get-Random)
-            ($specialSet | Get-Random)
+            (Get-Sorteado $upperSet)
+            (Get-Sorteado $lowerSet)
+            (Get-Sorteado $digitSet)
+            (Get-Sorteado $specialSet)
         )
         $fillCount = $Length - $required.Count
-        $filler = 1..$fillCount | ForEach-Object { $allSets | Get-Random }
-        $password = -join (($required + $filler) | Sort-Object { Get-Random })
+        $filler = 1..$fillCount | ForEach-Object { Get-Sorteado $allSets }
+        $password = -join (($required + $filler) | Sort-Object { Get-Sorteado (0..65535) })
     } while ($AvoidSubstring -and $password.ToUpper().Contains($AvoidSubstring.ToUpper()))
 
     return $password

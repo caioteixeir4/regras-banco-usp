@@ -65,6 +65,11 @@ foreach ($cat in $Categoria) {
             $resultados = @([pscustomobject]@{ Passed = $false; Name = "arquivo abortou: $($_.Exception.Message)" })
         }
 
+        # Um arquivo que nao devolve resultado nenhum nao testou nada: conta como falha, nao como silencio.
+        if (-not (@($resultados) | Where-Object { $null -ne $_.Passed })) {
+            Write-Host "  [ERRO]  O arquivo nao devolveu nenhum resultado" -ForegroundColor Red
+            $resultados = @([pscustomobject]@{ Passed = $false; Name = 'nenhum resultado devolvido' })
+        }
         foreach ($r in $resultados) {
             if ($r.Passed) { $totalPassou++ } else { $totalFalhou++; $falhas += "[$cat/$($script.Name)] $($r.Name)" }
         }

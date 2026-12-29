@@ -27,7 +27,7 @@ ALTER SESSION SET CONTAINER = FREEPDB1;
 -- REGRAS GARANTIDAS PELO BANCO (alem da API):
 --   * toda empresa com vinculos tem sempre PELO MENOS UM ADMINISTRADOR ATIVO: a troca ou a
 --     desativacao que deixaria a empresa sem nenhum e recusada (com trava por empresa, para dois
---     administradores nao se rebaixarem ao mesmo tempo);
+--     administradores nao se rebaixarem ao mesmo tempo); vale para o vinculo e para a conta (USUARIO.ATIVO);
 --   * o perfil do vinculo e da MESMA empresa (chave estrangeira composta);
 --   * so o ADMINISTRADOR tem as permissoes exclusivas;
 --   * quem faz cada mudanca fica registrado: pela API, "USUARIO:<id>" (ou "SCRIPT:<nome>" nos scripts; obrigatorio: sem ele a
@@ -241,9 +241,9 @@ DECLARE
             executar('CREATE INDEX ' || v_sessao || '.IX_TOKEN_EMPRESA ON ' || v_sessao || '.TOKEN (USUARIO_ID, EMPRESA_ID)');
         END IF;
         trocar_check(v_sessao, 'TOKEN', 'CK_TOKEN_REVOGACAO',
-            q'[(REVOGADO_EM IS NULL AND MOTIVO_REVOGACAO IS NULL) OR (REVOGADO_EM IS NOT NULL AND MOTIVO_REVOGACAO IN ('LOGOUT', 'SAIR_DE_TODOS', 'PASSKEY_REMOVIDA', 'LIMITE_SESSOES', 'USUARIO_DESLIGADO', 'RECUPERACAO', 'SUSPEITA', 'TROCA_EMPRESA', 'VINCULO_DESATIVADO', 'EMPRESA_INATIVADA', 'SENHA_ALTERADA', 'TOTP_ATIVADO'))]');
+            q'[(REVOGADO_EM IS NULL AND MOTIVO_REVOGACAO IS NULL) OR (REVOGADO_EM IS NOT NULL AND MOTIVO_REVOGACAO IS NOT NULL AND MOTIVO_REVOGACAO IN ('LOGOUT', 'SAIR_DE_TODOS', 'PASSKEY_REMOVIDA', 'LIMITE_SESSOES', 'USUARIO_DESLIGADO', 'RECUPERACAO', 'SUSPEITA', 'TROCA_EMPRESA', 'VINCULO_DESATIVADO', 'EMPRESA_INATIVADA', 'SENHA_ALTERADA', 'TOTP_ATIVADO'))]');
         trocar_check(v_log, 'LOG_SEGURANCA', 'CK_LOG_SEGURANCA_EVENTO',
-            q'[EVENTO IN ('LOGIN', 'LOGOUT', 'SAIR_DE_TODOS', 'PASSKEY_CADASTRADA', 'PASSKEY_REMOVIDA', 'CODIGOS_GERADOS', 'CODIGO_USADO', 'CONVITE_CRIADO', 'CONVITE_USADO', 'IP_BLOQUEADO', 'SESSAO_ENCERRADA', 'USUARIO_CRIADO', 'PARAMETRO_ALTERADO', 'CONTADOR_SUSPEITO', 'EMPRESA_ESCOLHIDA', 'EMPRESA_CRIADA', 'ADMIN_PLATAFORMA_CONCEDIDO', 'ADMIN_PLATAFORMA_REVOGADO', 'TERMO_ACEITO', 'PASSKEY_CONFIRMADA', 'EMAIL_ENVIADO', 'VINCULO_CONVIDADO', 'VINCULO_CONVITE_RESPONDIDO', 'SENHA_ALTERADA', 'TOTP_ATIVADO', 'TOTP_DESATIVADO', 'IDENTIFICADOR_ALTERADO', 'DISPOSITIVO_CONFIADO', 'DISPOSITIVO_REVOGADO', 'CONTA_BLOQUEADA', 'SENHA_CONFIRMADA')]');
+            q'[EVENTO IN ('LOGIN', 'LOGOUT', 'SAIR_DE_TODOS', 'PASSKEY_CADASTRADA', 'PASSKEY_REMOVIDA', 'CODIGOS_GERADOS', 'CODIGO_USADO', 'CONVITE_CRIADO', 'CONVITE_USADO', 'IP_BLOQUEADO', 'SESSAO_ENCERRADA', 'USUARIO_CRIADO', 'PARAMETRO_ALTERADO', 'CONTADOR_SUSPEITO', 'EMPRESA_ESCOLHIDA', 'EMPRESA_CRIADA', 'ADMIN_PLATAFORMA_CONCEDIDO', 'ADMIN_PLATAFORMA_REVOGADO', 'TERMO_ACEITO', 'PASSKEY_CONFIRMADA', 'EMAIL_ENVIADO', 'VINCULO_CONVIDADO', 'VINCULO_CONVITE_RESPONDIDO', 'SENHA_ALTERADA', 'TOTP_ATIVADO', 'TOTP_DESATIVADO', 'IDENTIFICADOR_ALTERADO', 'DISPOSITIVO_CONFIADO', 'DISPOSITIVO_REVOGADO', 'CONTA_BLOQUEADA', 'SENHA_CONFIRMADA', 'AGUARDANDO_2FA', 'CONTA_DESLIGADA', 'CONTA_REATIVADA')]');
         -- Lista UNICA dos eventos (inclusive os dos passos 15 e 17): os outros passos nao a reescrevem.
 
         -- ======================= LOG_PERMISSAO (encadeado) =======================
@@ -456,6 +456,44 @@ DECLARE
                         IF v_total = 0 THEN
                             RAISE_APPLICATION_ERROR(-20103, ''A empresa '' || v_ids(i) || '' ficaria sem nenhum administrador ativo.'');
                         END IF;
+                    END LOOP;
+                END AFTER STATEMENT;
+            END;');
+
+        -- A mesma regra pelo outro lado: desligar a CONTA (USUARIO.ATIVO) do unico administrador
+        -- tambem deixaria a empresa sem ninguem. E ligar ou desligar uma conta vai sozinho para o log.
+        executar('CREATE OR REPLACE TRIGGER ' || v_login || '.USUARIO_ATIVO_TRG
+            FOR UPDATE OF ATIVO ON ' || v_login || '.USUARIO
+            COMPOUND TRIGGER
+                TYPE t_ids IS TABLE OF NUMBER INDEX BY PLS_INTEGER;
+                v_ids t_ids;
+                AFTER EACH ROW IS
+                BEGIN
+                    IF :OLD.ATIVO <> :NEW.ATIVO THEN
+                        INSERT INTO ' || v_log || '.LOG_SEGURANCA (ORDEM, EVENTO, USUARIO_ID, FEITO_POR, HASH)
+                        VALUES (0, CASE WHEN :NEW.ATIVO THEN ''CONTA_REATIVADA'' ELSE ''CONTA_DESLIGADA'' END, :NEW.ID,
+                                NVL(SYS_CONTEXT(''USERENV'', ''PROXY_USER''), SYS_CONTEXT(''USERENV'', ''SESSION_USER'')), ''-'');
+                    END IF;
+                    IF :OLD.ATIVO AND NOT :NEW.ATIVO THEN
+                        v_ids(v_ids.COUNT + 1) := :OLD.ID;
+                    END IF;
+                END AFTER EACH ROW;
+                AFTER STATEMENT IS
+                    v_total NUMBER;
+                BEGIN
+                    FOR i IN 1 .. v_ids.COUNT LOOP
+                        -- As empresas em que a conta desligada era administradora, na ordem do id (sem trava cruzada).
+                        FOR e IN (SELECT p.ID, p.EMPRESA_ID FROM ' || v_login || '.PERFIL p
+                                   WHERE p.FIXO AND EXISTS (SELECT 1 FROM ' || v_login || '.USUARIO_EMPRESA ue
+                                                             WHERE ue.PERFIL_ID = p.ID AND ue.USUARIO_ID = v_ids(i) AND ue.ATIVO)
+                                   ORDER BY p.ID FOR UPDATE) LOOP
+                            SELECT COUNT(*) INTO v_total
+                              FROM ' || v_login || '.USUARIO_EMPRESA ue JOIN ' || v_login || '.USUARIO u ON u.ID = ue.USUARIO_ID
+                             WHERE ue.PERFIL_ID = e.ID AND ue.ATIVO AND u.ATIVO;
+                            IF v_total = 0 THEN
+                                RAISE_APPLICATION_ERROR(-20103, ''A empresa '' || e.EMPRESA_ID || '' ficaria sem nenhum administrador ativo.'');
+                            END IF;
+                        END LOOP;
                     END LOOP;
                 END AFTER STATEMENT;
             END;');

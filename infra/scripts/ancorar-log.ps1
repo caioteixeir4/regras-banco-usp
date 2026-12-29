@@ -119,7 +119,13 @@ function Get-CampoDaAncora {
     } finally {
         $ErrorActionPreference = $anterior
     }
-    if ($codigo -ne 0) { return $null }
+    if ($codigo -ne 0) {
+        $texto = ($valor | ForEach-Object { "$_" }) -join "`n"
+        # So "nao ha valor" quer dizer sem ancora. Vault fora do ar, token errado ou permissao negada NAO podem
+        # passar por "sem ancora ainda": a conferencia daria OK sem ter conferido nada.
+        if ($texto -match 'No value found|not present in secret') { return $null }
+        throw "Nao consegui ler a ancora em kawashi-secrets/$Caminho no Vault: nada foi conferido. Saida:`n$texto"
+    }
     return (($valor | ForEach-Object { "$_" }) -join '').Trim()
 }
 

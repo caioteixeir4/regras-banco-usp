@@ -102,17 +102,18 @@ DECLARE
         trocar_check(v_login, 'USUARIO', 'CK_USUARIO_SENHA', q'[SENHA_HASH IS NULL OR SENHA_HASH LIKE '$argon2id$v=19$m=%']');
         trocar_check(v_login, 'USUARIO', 'CK_USUARIO_NOME_USUARIO',
             q'[NOME_USUARIO IS NULL OR (REGEXP_LIKE(NOME_USUARIO, '^[a-z0-9._-]{3,30}$') AND NOT REGEXP_LIKE(NOME_USUARIO, '^[0-9]+$'))]');
+        -- Um CHECK aceita o que da NULL (desconhecido): por isso os IS NOT NULL explicitos abaixo.
         trocar_check(v_login, 'USUARIO', 'CK_USUARIO_TELEFONE',
-            q'[(TELEFONE_CIFRADO IS NULL AND TELEFONE_INDICE IS NULL) OR (TELEFONE_CIFRADO LIKE 'v1:%' AND REGEXP_LIKE(TELEFONE_INDICE, '^[0-9a-f]{64}$'))]');
+            q'[(TELEFONE_CIFRADO IS NULL AND TELEFONE_INDICE IS NULL) OR (TELEFONE_CIFRADO IS NOT NULL AND TELEFONE_INDICE IS NOT NULL AND TELEFONE_CIFRADO LIKE 'v1:%' AND REGEXP_LIKE(TELEFONE_INDICE, '^[0-9a-f]{64}$'))]');
         trocar_check(v_login, 'USUARIO', 'CK_USUARIO_TOTP',
-            q'[(TOTP_ATIVADO_EM IS NULL OR TOTP_SEGREDO_CIFRADO LIKE 'v1:%')]');
+            q'[(TOTP_SEGREDO_CIFRADO IS NULL OR TOTP_SEGREDO_CIFRADO LIKE 'v1:%') AND (TOTP_ATIVADO_EM IS NULL OR TOTP_SEGREDO_CIFRADO IS NOT NULL)]');
         -- Entrar pelo celular so com o 2FA ativo (o celular nao e verificado por SMS: o 2FA e a garantia).
         trocar_check(v_login, 'USUARIO', 'CK_USUARIO_TELEFONE_2FA',
             q'[NOT LOGIN_POR_TELEFONE OR (TELEFONE_INDICE IS NOT NULL AND TOTP_ATIVADO_EM IS NOT NULL)]');
 
         -- Mudanca de senha, de 2FA e de identificador vai sozinha para o LOG_SEGURANCA.
         executar('CREATE OR REPLACE TRIGGER ' || v_login || '.USUARIO_CREDENCIAIS_TRG
-            BEFORE UPDATE OF SENHA_HASH, TOTP_ATIVADO_EM, NOME_USUARIO, TELEFONE_INDICE, LOGIN_POR_TELEFONE ON ' || v_login || '.USUARIO
+            BEFORE UPDATE OF SENHA_HASH, TOTP_ATIVADO_EM, TOTP_SEGREDO_CIFRADO, NOME_USUARIO, TELEFONE_INDICE, LOGIN_POR_TELEFONE ON ' || v_login || '.USUARIO
             FOR EACH ROW
             DECLARE
                 PROCEDURE registrar(p_evento VARCHAR2, p_detalhe VARCHAR2) IS
@@ -131,6 +132,13 @@ DECLARE
                     registrar(''TOTP_ATIVADO'', ''app autenticador'');
                 ELSIF :NEW.TOTP_ATIVADO_EM IS NULL AND :OLD.TOTP_ATIVADO_EM IS NOT NULL THEN
                     registrar(''TOTP_DESATIVADO'', ''app autenticador'');
+                ELSIF :NEW.TOTP_ATIVADO_EM IS NOT NULL THEN
+                    -- Ja estava ativo: a data da ativacao nao muda, e trocar o segredo (quem trocasse teria
+                    -- os codigos da conta) nao passa em silencio.
+                    :NEW.TOTP_ATIVADO_EM := :OLD.TOTP_ATIVADO_EM;
+                    IF NVL(:NEW.TOTP_SEGREDO_CIFRADO, ''-'') <> NVL(:OLD.TOTP_SEGREDO_CIFRADO, ''-'') THEN
+                        registrar(''TOTP_ATIVADO'', ''segredo trocado com o 2FA ja ativo'');
+                    END IF;
                 END IF;
                 IF NVL(:NEW.NOME_USUARIO, ''-'') <> NVL(:OLD.NOME_USUARIO, ''-'') OR NVL(:NEW.TELEFONE_INDICE, ''-'') <> NVL(:OLD.TELEFONE_INDICE, ''-'')
                    OR :NEW.LOGIN_POR_TELEFONE <> :OLD.LOGIN_POR_TELEFONE THEN

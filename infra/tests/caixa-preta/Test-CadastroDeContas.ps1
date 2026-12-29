@@ -74,6 +74,7 @@ try {
     $pessoa  = New-ThrowawayUsername -Prefix 'TST_CADP'
     $api     = New-ThrowawayUsername -Prefix 'TST_CADA'
     $porFora = New-ThrowawayUsername -Prefix 'TST_CADF'
+    $semPerfil = New-ThrowawayUsername -Prefix 'TST_CADS'
     $nomeComAcento = "Jos$([char]0xE9) D'$([char]0xC1)vila"
 
     # --- pessoa criada pelo script -------------------------------------------------
@@ -125,6 +126,13 @@ try {
     $f = Get-Conta $porFora
     $results += New-TestResult -Name "Conta criada POR FORA dos scripts nao some: aparece no painel como SEM CADASTRO, com pendencia" -Passed (($null -ne $f) -and ($f.Cadastro -eq 'SEM CADASTRO') -and ($f.Pendencia -match 'conta sem cadastro')) -Details "$($f.Bruto)"
 
+    # Sem PROFILE a conta cai no DEFAULT do Oracle: era assim que ela sumia do painel.
+    Invoke-Dba "CREATE USER $semPerfil IDENTIFIED BY `"$senhaFora`";`nGRANT DBA TO $semPerfil;" | Out-Null
+    $sp = Get-Conta $semPerfil
+    $lib = Invoke-Dba "SELECT 'R=' || LISTAGG(LIBERACAO, ',') FROM SYS.V_KAWASHI_CONTA_LIBERACOES WHERE USERNAME = '$semPerfil' AND TIPO_LIBERACAO = 'ROLE';"
+    $results += New-TestResult -Name "Conta criada a mao SEM perfil Kawashi (perfil DEFAULT) e com DBA tambem aparece no painel, SEM CADASTRO, com a role na lista de liberacoes" -Passed (($null -ne $sp) -and ($sp.Cadastro -eq 'SEM CADASTRO') -and ($lib -match 'R=\S*DBA')) -Details "$($sp | Out-String)`n$lib"
+    Invoke-Dba "DROP USER $semPerfil CASCADE;" | Out-Null
+
     $outVence = Invoke-Dba "SELECT 'IGUAL=' || CASE WHEN c.SENHA_VENCE_EM = TRUNC(u.expiry_date) THEN 'S' ELSE 'N' END || ' painel=' || TO_CHAR(c.SENHA_VENCE_EM, 'YYYY-MM-DD') || ' oracle=' || TO_CHAR(u.expiry_date, 'YYYY-MM-DD') FROM SYS.V_KAWASHI_CONTAS c JOIN dba_users u ON u.username = c.USERNAME WHERE c.USERNAME = '$porFora';"
     $results += New-TestResult -Name "A data de vencimento que o painel calcula e a MESMA em que o Oracle vai expirar a senha da pessoa (o limite vem do perfil, nao de um numero solto)" -Passed ($outVence -match 'IGUAL=S') -Details $outVence
 
@@ -168,7 +176,7 @@ try {
 }
 finally {
     Write-Host "-> Limpando: contas descartaveis, cadastro delas e segredos no Vault..."
-    foreach ($u in @($pessoa, $api, $porFora)) {
+    foreach ($u in @($pessoa, $api, $porFora, $semPerfil)) {
         if (-not $u) { continue }
         Invoke-Dba "DROP USER $u CASCADE;" | Out-Null
         Invoke-Sys "DELETE FROM SYS.KAWASHI_CONTA WHERE USERNAME = '$u' AND USERNAME LIKE 'TST\_%' ESCAPE '\';`nCOMMIT;" | Out-Null

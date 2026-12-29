@@ -17,6 +17,10 @@ ALTER SESSION SET CONTAINER = FREEPDB1;
 -- simples dentro do bloco esta duplicada ('') - e o jeito de "escapar" uma
 -- aspa dentro de uma string SQL que ja esta entre aspas simples.
 BEGIN
+    -- Idempotente: o job e recriado, para este passo poder ser reaplicado num banco que ja existe.
+    FOR j IN (SELECT job_name FROM user_scheduler_jobs WHERE job_name = 'KAWASHI_DB_MAINTENANCE_JOB') LOOP
+        DBMS_SCHEDULER.DROP_JOB(j.job_name);
+    END LOOP;
     DBMS_SCHEDULER.CREATE_JOB (
         job_name        => 'KAWASHI_DB_MAINTENANCE_JOB',
         job_type        => 'PLSQL_BLOCK',
@@ -51,8 +55,12 @@ BEGIN
                                     WHERE last_login < SYSTIMESTAMP - INTERVAL ''90'' DAY
                                     AND account_status = ''OPEN''
                                     AND username NOT IN (''SYS'',''SYSTEM'',''DBSNMP'')
+                                    -- conta de servico (API) e schema de ambiente nao sao de ninguem que saiu: a de
+                                    -- migracao, por exemplo, so entra quando a API sobe
+                                    AND profile <> ''KAWASHI_SERVICE_PROFILE''
+                                    AND username NOT LIKE ''KAWASHI\_ENV\_%'' ESCAPE ''\''
                                 ) LOOP
-                                    IF r.username NOT IN (NVL(v_app_user, ''#NONE#''), NVL(v_engineer_user, ''#NONE#'')) THEN
+                                    IF r.username NOT IN (NVL(UPPER(v_app_user), ''#NONE#''), NVL(UPPER(v_engineer_user), ''#NONE#'')) THEN
                                         EXECUTE IMMEDIATE ''ALTER USER '' || r.username || '' ACCOUNT LOCK'';
                                     END IF;
                                 END LOOP;
@@ -78,6 +86,9 @@ END;
 -- acontece - importante porque este job roda enquanto o sistema continua
 -- recebendo eventos de log normalmente.
 BEGIN
+    FOR j IN (SELECT job_name FROM user_scheduler_jobs WHERE job_name = 'KAWASHI_INDEX_REBUILD_JOB') LOOP
+        DBMS_SCHEDULER.DROP_JOB(j.job_name);
+    END LOOP;
     DBMS_SCHEDULER.CREATE_JOB (
         job_name        => 'KAWASHI_INDEX_REBUILD_JOB',
         job_type        => 'PLSQL_BLOCK',

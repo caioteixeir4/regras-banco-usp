@@ -122,6 +122,13 @@ COMMIT;
     $agora = Invoke-Como $api "UPDATE $L.USUARIO_EMPRESA SET PERFIL_ID = $ope, ATUALIZADO_POR = 'USUARIO:$u2' WHERE USUARIO_ID = $u1 AND EMPRESA_ID = $empresa;`nCOMMIT;"
     $results += New-TestResult -Name "A empresa nunca fica sem administrador: rebaixar ou desativar o unico e recusado pelo banco (ORA-20103); com um segundo administrador, o primeiro sai do cargo" -Passed (($ultimo -match 'ORA-20103') -and ($desliga -match 'ORA-20103') -and ($segundo -notmatch 'ORA-') -and ($agora -notmatch 'ORA-')) -Details "$ultimo`n$desliga`n$segundo`n$agora"
 
+    # --- a mesma regra pela CONTA (USUARIO.ATIVO), nao so pelo vinculo ----------------------------
+    $contaDoUnico = Invoke-Como $api "UPDATE $L.USUARIO SET ATIVO = FALSE WHERE ID = $u2;"
+    $contaDoUnicoDba = Invoke-Como $engineerConn "ALTER SESSION SET CONTAINER = FREEPDB1;`nUPDATE $L.USUARIO SET ATIVO = FALSE WHERE ID = $u2;"
+    $contaComum = Invoke-Como $api "UPDATE $L.USUARIO SET ATIVO = FALSE WHERE ID = $u1;`nUPDATE $L.USUARIO SET ATIVO = TRUE WHERE ID = $u1;`nCOMMIT;"
+    $logDaConta = Invoke-Sys "SELECT 'S=' || LISTAGG(EVENTO, ',') WITHIN GROUP (ORDER BY ORDEM) FROM ${amb}_LOG.LOG_SEGURANCA WHERE USUARIO_ID = $u1 AND EVENTO LIKE 'CONTA_%';"
+    $results += New-TestResult -Name "Desligar a CONTA do unico administrador tambem e recusado, ate para o DBA (ORA-20103); a de quem nao e administrador desliga e religa, e os dois vao sozinhos para o LOG_SEGURANCA" -Passed (($contaDoUnico -match 'ORA-20103') -and ($contaDoUnicoDba -match 'ORA-20103') -and ($contaComum -notmatch 'ORA-') -and ($logDaConta -match 'S=CONTA_DESLIGADA,CONTA_REATIVADA')) -Details "$contaDoUnico`n$contaDoUnicoDba`n$contaComum`n$logDaConta"
+
     # --- o log das trocas -----------------------------------------------------------------------
     $troca = Invoke-Sys "SELECT 'L=' || EVENTO || '|' || PERFIL_ANTERIOR || '|' || PERFIL_NOVO || '|' || FEITO_POR FROM ${amb}_LOG.LOG_PERMISSAO WHERE EMPRESA_ID = $empresa AND USUARIO_ID = $u1 ORDER BY ORDEM;"
     $results += New-TestResult -Name "Cada troca de cargo vai SOZINHA para o LOG_PERMISSAO (gatilho, nao a API): vinculo criado e depois ADMINISTRADOR -> OPERADOR, com quem fez" -Passed (($troca -match "L=VINCULO_CRIADO\|\|ADMINISTRADOR\|USUARIO:1") -and ($troca -match "L=PERFIL_TROCADO\|ADMINISTRADOR\|OPERADOR\|USUARIO:$u2")) -Details $troca

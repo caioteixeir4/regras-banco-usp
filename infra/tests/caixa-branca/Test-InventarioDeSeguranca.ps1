@@ -124,7 +124,7 @@ SELECT job_name FROM dba_scheduler_jobs WHERE job_name LIKE 'KAWASHI%' ORDER BY 
 EXIT;
 '@
 $jobsReais = Get-ConjuntoViaSql -Sql $sqlJobs
-$jobsEsperados = @('KAWASHI_DB_MAINTENANCE_JOB', 'KAWASHI_INDEX_REBUILD_JOB', 'KAWASHI_UNIFIED_AUDIT_PURGE_JOB', 'KAWASHI_LIMPEZA_SESSAO_JOB')
+$jobsEsperados = @('KAWASHI_DB_MAINTENANCE_JOB', 'KAWASHI_INDEX_REBUILD_JOB', 'KAWASHI_UNIFIED_AUDIT_PURGE_JOB', 'KAWASHI_LIMPEZA_SESSAO_JOB', 'KAWASHI_AUDIT_RETENCAO_JOB')
 $results += Compare-Inventario -Nome 'jobs agendados' -Esperado $jobsEsperados -Real $jobsReais
 
 # --- Tabelas de controle/log do SIEM -----------------------------------------

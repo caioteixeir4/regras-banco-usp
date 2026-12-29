@@ -12,6 +12,7 @@ ALTER SESSION SET CONTAINER = FREEPDB1;
 --   - quem entrou por proxy com uma conta de pessoa de perfil Infra ou EstagiarioInfra (o perfil vem
 --     do cadastro de contas, SYS.KAWASHI_CONTA) recebe "1 = 0": nao le, nao altera, nao insere e
 --     nao apaga nenhuma linha, nem com SELECT *;
+--   - qualquer job agendado (sessao sem pessoa por tras) tambem: "1 = 0";
 --   - todo o resto (a API, a conta de migracao, o time de Desenvolvimento) nao e afetado.
 --
 -- Por que olhar a PESSOA e nao a role: entrando por proxy ("CONNECT THROUGH"), a sessao tem as roles
@@ -19,7 +20,9 @@ ALTER SESSION SET CONTAINER = FREEPDB1;
 --
 -- Limites: SYS e quem tem EXEMPT ACCESS POLICY nao passam pelo filtro (conceder esse privilegio e DDL,
 -- e fica no audit de DDL). Os dados pessoais ja sao cifrados pela API: o VPD decide QUAIS linhas, a
--- cifra decide o que da para LER nelas.
+-- cifra decide o que da para LER nelas. O VPD filtra LINHAS, nao estrutura: quem entra por proxy age como
+-- dono das tabelas, entao TRUNCATE, DROP e CREATE TRIGGER (que ve cada linha NOVA gravada) nao passam por
+-- ele. Isso e DDL e fica na trilha (KAWASHI_SECURITY_LOG e auditoria), mas nao e impedido.
 --
 -- As politicas sao aplicadas por SYS.KAWASHI_LIGAR_VPD: aqui, para os ambientes que ja tem as
 -- tabelas, e pelo afterMigrate.sql da API (que cria as tabelas) a cada migracao. Idempotente.
@@ -31,6 +34,12 @@ CREATE OR REPLACE FUNCTION KAWASHI_VPD_NEGOCIO (p_schema IN VARCHAR2, p_objeto I
     v_pessoa VARCHAR2(128) := NVL(SYS_CONTEXT('USERENV', 'PROXY_USER'), SYS_CONTEXT('USERENV', 'SESSION_USER'));
     v_perfil VARCHAR2(30);
 BEGIN
+    -- Um job do DBMS_SCHEDULER roda sem ninguem por tras: a sessao e do SYS (conferido), sem PROXY_USER,
+    -- com os direitos do schema dono do job. Sem isto, a Infra criaria no ambiente um job que copia as
+    -- linhas para uma tabela dela, e leria a copia. Nenhum job do projeto le estas tabelas.
+    IF SYS_CONTEXT('USERENV', 'BG_JOB_ID') IS NOT NULL THEN
+        RETURN '1 = 0';
+    END IF;
     SELECT MAX(PERFIL) INTO v_perfil FROM SYS.KAWASHI_CONTA WHERE USERNAME = v_pessoa AND TIPO = 'PESSOA';
     IF v_perfil IN ('Infra', 'EstagiarioInfra') THEN
         RETURN '1 = 0';

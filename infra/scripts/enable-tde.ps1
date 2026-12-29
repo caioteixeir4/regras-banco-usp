@@ -45,6 +45,20 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Sorteio criptografico: o Get-Random do PowerShell 5.1 e previsivel e nao serve para senha.
+function Get-Sorteado {
+    param([object[]]$De)
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $b = New-Object byte[] 4
+        # Descarta a sobra da divisao, para todo item ter a mesma chance.
+        $limite = [uint32]::MaxValue - ([uint32]::MaxValue % $De.Count)
+        do { $rng.GetBytes($b); $n = [BitConverter]::ToUInt32($b, 0) } while ($n -ge $limite)
+        return $De[$n % $De.Count]
+    } finally { $rng.Dispose() }
+}
+
 # Padrao do -EnvFile calculado AQUI, e nao no bloco param: com [CmdletBinding()], quando o script
 # e chamado com "powershell -File", o $PSScriptRoot ainda esta vazio nos valores padrao do param.
 if (-not $EnvFile) { $EnvFile = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) '..\.env' }
@@ -140,7 +154,7 @@ if ($estadoKeystore -match 'K=NOT_AVAILABLE') {
     if ([string]::IsNullOrWhiteSpace($senha)) {
         # So letras e numeros: a senha vai dentro de um comando SQL entre aspas.
         $alfabeto = (48..57) + (65..90) + (97..122)
-        $senha = -join (1..40 | ForEach-Object { [char]($alfabeto | Get-Random) })
+        $senha = -join (1..40 | ForEach-Object { [char](Get-Sorteado $alfabeto) })
         $acrescimo = "TDE_KEYSTORE_PASSWORD=$senha`n"
         $atual = [System.IO.File]::ReadAllText($EnvFile)
         if ($atual.Length -gt 0 -and -not $atual.EndsWith("`n")) { $acrescimo = "`n" + $acrescimo }

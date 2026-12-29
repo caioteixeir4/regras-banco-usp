@@ -95,6 +95,31 @@ EXCEPTION
 END;
 /
 
+-- 19.4 - O corte dos 90 dias anda sozinho. O 19.2 marca a data UMA vez, na instalacao; sem este job
+-- ela ficaria parada, a purga nao apagaria mais nada e a trilha cresceria para sempre.
+BEGIN
+    FOR j IN (SELECT job_name FROM user_scheduler_jobs WHERE job_name = 'KAWASHI_AUDIT_RETENCAO_JOB') LOOP
+        DBMS_SCHEDULER.DROP_JOB(j.job_name);
+    END LOOP;
+    DBMS_SCHEDULER.CREATE_JOB(
+        job_name        => 'KAWASHI_AUDIT_RETENCAO_JOB',
+        job_type        => 'PLSQL_BLOCK',
+        job_action      => 'DECLARE
+                                v_corte TIMESTAMP := SYS_EXTRACT_UTC(SYSTIMESTAMP) - INTERVAL ''90'' DAY;
+                            BEGIN DBMS_AUDIT_MGMT.SET_LAST_ARCHIVE_TIMESTAMP(
+                                audit_trail_type  => DBMS_AUDIT_MGMT.AUDIT_TRAIL_UNIFIED,
+                                last_archive_time => v_corte); END;',
+        start_date      => SYSTIMESTAMP,
+        repeat_interval => 'FREQ=DAILY; BYHOUR=1; BYMINUTE=30',
+        enabled         => TRUE,
+        comments        => 'Avanca todo dia o corte de 90 dias do Unified Audit, que a purga usa');
+END;
+/
+
+-- 19.5 - PDBADMIN: a administradora que o Oracle cria junto com o banco. Ninguem a usa aqui (quem
+-- administra e o ENGINEER_USER), entao fica trancada. Destrancada, aparece no painel de contas.
+ALTER USER PDBADMIN ACCOUNT LOCK;
+
 -- #########################################################
 -- PASSO 20 - REVOGAR PACOTES PERIGOSOS DE PUBLIC
 -- #########################################################
