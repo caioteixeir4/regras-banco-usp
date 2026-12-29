@@ -47,7 +47,7 @@ Cada `Test-*.ps1` é independente: cria seus próprios dados descartáveis (usu�
 | `caixa-preta/` | Comportamento observável de fora, sem olhar para nenhum catálogo interno: novos usuários, conexões (corretas/erradas/duplicadas), e permissões de CRUD/isolamento. | Só a resposta do login/proxy/DML (aceito, `ORA-01017`, `ORA-28000`, `ORA-01031`/`ORA-41900`, `ORA-00942`, `ORA-01920`...). |
 | `outros/` | Integração: a automação de onboarding (`create-team-member.ps1`) e a conta de aplicação (Spring) de ponta a ponta, nos dois sistemas que tocam (Oracle + Vault). | Estado combinado em Oracle **e** Vault, mais comportamento de conexão/CRUD. |
 
-Arquivos de teste atuais, por categoria (49 arquivos, 414 casos na última execução completa, 24/11/2026). O
+Arquivos de teste atuais, por categoria (50 arquivos, 433 casos na última execução completa, 29/12/2026). O
 histórico da contagem está nas rodadas abaixo: a remoção dos schemas de serviço tirou 3 arquivos, e
 o schema de log trouxe 1 arquivo com 16 casos.
 
@@ -69,7 +69,7 @@ o schema de log trouxe 1 arquivo com 16 casos.
   `Test-CriptografiaEmDisco.ps1`, `Test-CadastroDeContas.ps1`, `Test-DesligamentoDePessoa.ps1`,
   `Test-RotacaoSenhaApi.ps1`, `Test-ConexaoCifrada.ps1`, `Test-SchemaLogin.ps1`, `Test-Autorizacao.ps1`,
   `Test-TermosEEndurecimento.ps1`, `Test-AppRoleDoVault.ps1`, `Test-EmailEConfirmacao.ps1`,
-  `Test-ConviteDeVinculo.ps1`, `Test-VpdInfra.ps1`
+  `Test-ConviteDeVinculo.ps1`, `Test-VpdInfra.ps1`, `Test-LoginPorSenha.ps1`
 - `outros/`: `Test-OnboardingEndToEnd.ps1`, `Test-ConexaoAplicacaoSpring.ps1`,
   `Test-LimiteSessoesAplicacao.ps1`, `Test-RotinaDiaria.ps1`
 
@@ -186,7 +186,7 @@ Fecha o ponto em aberto da separação de repositórios: a API Java (repositóri
 `KAWASHI_SPRING_USER`, sem relação com os 6 ambientes. O modelo agora é o das pessoas (proxy no
 schema do ambiente), com o perfil de serviço. Criado `infra/scripts/create-api-account.ps1`.
 
-- `Test-ContaApiViaProxy.ps1` (novo, caixa-preta, 15 casos): as credenciais ficam no Vault; o
+- `Test-ContaApiViaProxy.ps1` (novo, caixa-preta, 16 casos): as credenciais ficam no Vault; o
   login via proxy entra como o schema do ambiente e o Oracle registra a conta como `PROXY_USER`;
   a sessão proxyada consegue criar e apagar tabela (o Flyway da API precisa disso); a conta
   liberada em `TESTE_DEV` não alcança `DEV` nem `PROD`; usa `KAWASHI_SERVICE_PROFILE` e está
@@ -206,7 +206,7 @@ como histórico.
 - Saíram `Test-SegmentacaoPorServico.ps1`, `Test-ConcessaoServicoUsuarioExistente.ps1` e
   `Test-InvarianteFkPadraoNuncaReferenciaServico.ps1`, e os 3 casos de `-Servicos` de
   `Test-ContaApiViaProxy.ps1` (que ficou com 12).
-- `Test-SchemaLogSomenteInsercao.ps1` (novo, caixa-preta, 16 casos): entra como uma conta de API de
+- `Test-SchemaLogSomenteInsercao.ps1` (novo, caixa-preta, 17 casos): entra como uma conta de API de
   verdade no schema de log (`oracle-init/11_schema_log.sql`) e confirma que ela insere, mas não
   altera, não apaga, não esvazia, não desliga o gatilho, não enxerga a tabela de controle e não loga
   no schema; que numeração, hora e hash forjados por quem insere são ignorados; e que a view de
@@ -228,7 +228,7 @@ Item 23 de `bugs-primeiro-teste.md`.
   sem trocar a primeira.
 - `Test-SchemaLogSomenteInsercao.ps1` (de 16 para 17): passa a usar a conta de execução e confirma
   que a de migração não lê nem grava no log.
-- `Test-AncoraDoLog.ps1` (novo, caixa-preta, 8 casos): ancora o log no Vault e faz o ataque de
+- `Test-AncoraDoLog.ps1` (novo, caixa-preta, 10 casos): ancora o log no Vault e faz o ataque de
   verdade. Como DBA, altera uma linha ancorada e recalcula a corrente inteira; confirma primeiro que
   a view interna volta a ficar vazia (o encadeamento sozinho não vê) e depois que a conferência
   contra o Vault denuncia. Cobre também o DBA que apaga o fim do log, e que o script se recusa a
@@ -244,7 +244,7 @@ Itens 24 e 25 de `bugs-primeiro-teste.md`.
   nasce cifrada. E a prova por fora: grava uma marca num ambiente e procura byte a byte em todos os
   arquivos do banco (dados, undo, redo); não acha. Controle positivo: a mesma marca gravada na
   `SYSAUX` (sem cifra) **é** achada, senão "não achei" não provaria nada.
-- `Test-CadastroDeContas.ps1` (novo, caixa-preta, 24 casos): pessoa e conta de API criadas pelos
+- `Test-CadastroDeContas.ps1` (novo, caixa-preta, 25 casos): pessoa e conta de API criadas pelos
   scripts entram no cadastro (com nome acentuado e apóstrofo intactos); `GRANT` dado por fora aparece
   e some do painel na hora; conta criada por fora aparece como `SEM CADASTRO`; a regra dos 90 dias nas
   fronteiras (74, 75, 90, 91 dias) e por status; a conta de API não expira para o Oracle mas o painel
@@ -296,7 +296,7 @@ Itens 29 e 30 de `bugs-primeiro-teste.md`.
 
 Item 31 de `bugs-primeiro-teste.md`.
 
-- `Test-SchemaLogin.ps1` (novo, caixa-preta, 10 casos): os 12 schemas `_LOGIN`/`_SESSAO` sem login
+- `Test-SchemaLogin.ps1` (novo, caixa-preta, 11 casos): os 12 schemas `_LOGIN`/`_SESSAO` sem login
   possível; as permissões EXATAS da conta de execução (nenhum DELETE); a conta de migração sem nada
   (nem lê os hashes de senha); a API lê os parâmetros mas não altera, e não apaga token nem log;
   mudança de parâmetro pelo DBA vira linha no `LOG_SEGURANCA` com valor antigo, novo e quem mudou;
@@ -323,7 +323,7 @@ Itens 31 (complemento), 32 e 33 de `bugs-primeiro-teste.md`.
 
 ### Rodada "autorização multiempresa" (23/11/2026)
 
-- `Test-Autorizacao.ps1` (novo, caixa-preta, 11 casos): entra com a conta de execução da API e com a
+- `Test-Autorizacao.ps1` (novo, caixa-preta, 12 casos): entra com a conta de execução da API e com a
   do DBA e tenta furar cada trava de `14_autorizacao.sql`:
   - a API não apaga nada, não se promove a administrador da plataforma e não grava no `LOG_PERMISSAO`;
   - a API tem de dizer quem fez cada mudança;
@@ -396,14 +396,19 @@ Itens 31 (complemento), 32 e 33 de `bugs-primeiro-teste.md`.
   quem convidou e a hora é a do banco; quem convidou, IP e hora não mudam e o convite não se apaga (a API
   nem tem permissão, e o DBA é barrado, ORA-20114); só o convidado aceita, uma vez; o convite e a resposta
   vão sozinhos para o `LOG_PERMISSAO` e o `LOG_SEGURANCA`, com o IP.
-- `Test-VpdInfra.ps1` (novo, caixa-preta, 5 casos): duas pessoas descartáveis entram por proxy no
+- `Test-VpdInfra.ps1` (novo, caixa-preta, 6 casos): duas pessoas descartáveis entram por proxy no
   `TESTE_DEV`. A de perfil Infra lê 0 linhas das 5 tabelas de negócio, não insere (ORA-28115) nem
   altera, e não consegue tirar a política; a de Desenvolvimento vê o mesmo que o SYS. Conferido trocando
   a função da política por uma que não filtra: os dois casos da Infra falharam; restaurada em seguida.
+  O UPDATE proibido mexe em uma linha só e é sempre desfeito (item 37 do log de bugs).
+- `Test-LoginPorSenha.ps1` (caixa-preta, 12 casos): o passo 20 vale no banco: senha só como hash
+  Argon2id, nome de usuário e celular com formato e sem repetir, 2FA que não desliga com o login por
+  celular ligado, segredo só cifrado, e o computador de confiança que nem o DBA faz voltar a valer. O que
+  muda na conta vai sozinho para o `LOG_SEGURANCA`.
 - `Test-SchemaLogin.ps1`: as permissões exatas incluem o convite de vínculo (ler, criar e, só nas
   colunas da resposta, alterar).
 - `Test-InventarioDeSeguranca.ps1`: passou a esperar `KAWASHI_VPD_NEGOCIO` e `KAWASHI_LIGAR_VPD` em SYS.
-- Total da suíte: **414** casos em **49** arquivos, todos passando.
+- Total da suíte: **433** casos em **50** arquivos, todos passando.
 
 ### Destaques desta rodada (caixa-branca "resiliência" e "consistência")
 

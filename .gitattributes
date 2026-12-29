@@ -1,0 +1,6 @@
+# Scripts e SQL sempre com fim de linha LF, tambem no Windows: parte deles manda texto para o bash do
+# container, e um CR no fim da linha quebra o comando la dentro (infra/docs/bugs-primeiro-teste.md, item 36).
+*.ps1 text eol=lf
+*.sql text eol=lf
+*.sh  text eol=lf
+*.append text eol=lf

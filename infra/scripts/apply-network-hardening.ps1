@@ -54,10 +54,10 @@ if (-not $EnvFile) { $EnvFile = Join-Path $aqui '..\.env' }
 $admin = '$ORACLE_HOME/network/admin'
 
 # Roda um comando de shell dentro do container. O texto vai em BASE64 (sem aspas para o
-# PowerShell 5.1 estragar).
+# PowerShell 5.1 estragar), e sem CR: o bash nao aceita fim de linha do Windows.
 function Invoke-NoContainer {
     param([string]$Comando)
-    $b64 = [Convert]::ToBase64String([System.Text.UTF8Encoding]::new($false).GetBytes($Comando))
+    $b64 = [Convert]::ToBase64String([System.Text.UTF8Encoding]::new($false).GetBytes($Comando.Replace("`r`n", "`n")))
     $anterior = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     $saida = docker exec kawashi-oracle bash -c "echo $b64 | base64 -d | bash" 2>&1 | ForEach-Object { "$_" }
     $codigo = $LASTEXITCODE

@@ -88,8 +88,8 @@ try {
 
     $leParam = Invoke-Como $connExec "SELECT 'N=' || COUNT(*) FROM ${amb}_LOGIN.PARAMETRO_SEGURANCA;"
     $mudaParam = Invoke-Como $connExec "UPDATE ${amb}_LOGIN.PARAMETRO_SEGURANCA SET VALOR = 999 WHERE CHAVE = 'TOKEN_MINUTOS';"
-    $apagaToken = Invoke-Como $connExec "DELETE FROM ${amb}_SESSAO.TOKEN;"
-    $apagaLog = Invoke-Como $connExec "DELETE FROM ${amb}_LOG.LOG_SEGURANCA;"
+    $apagaToken = Invoke-Como $connExec "DELETE FROM ${amb}_SESSAO.TOKEN;`nROLLBACK;"
+    $apagaLog = Invoke-Como $connExec "DELETE FROM ${amb}_LOG.LOG_SEGURANCA;`nROLLBACK;"
     $results += New-TestResult -Name "A API le os 16 parametros (CONFIRMACAO_MINUTOS veio no passo 17; os 5 do login por senha, no 20) mas NAO os altera, nao apaga token e nao apaga log de seguranca (ORA-01031/41900)" -Passed (($leParam -match 'N=16') -and ($mudaParam -match 'ORA-(01031|41900)') -and ($apagaToken -match 'ORA-(01031|41900)') -and ($apagaLog -match 'ORA-(01031|41900)')) -Details "$leParam`n$mudaParam`n$apagaToken`n$apagaLog"
 
     # --- parametro alterado vai para o log sozinho ----------------------------------------
@@ -133,11 +133,22 @@ SELECT ID, LOWER(RAWTOHEX(STANDARD_HASH('$marca-velho', 'SHA256'))), SYS_EXTRACT
 INSERT INTO ${amb}_SESSAO.TOKEN (USUARIO_ID, TOKEN_HASH, EXPIRA_EM, EXPIRA_ABSOLUTO_EM)
 SELECT ID, LOWER(RAWTOHEX(STANDARD_HASH('$marca-novo', 'SHA256'))), SYS_EXTRACT_UTC(SYSTIMESTAMP) + INTERVAL '15' MINUTE, SYS_EXTRACT_UTC(SYSTIMESTAMP) + INTERVAL '8' HOUR
   FROM ${amb}_LOGIN.USUARIO WHERE EMAIL_INDICE = LOWER(RAWTOHEX(STANDARD_HASH('$marca', 'SHA256')));
+-- O gatilho poe a hora de criacao: so desligado da para simular um computador antigo.
+ALTER TRIGGER ${amb}_SESSAO.DISPOSITIVO_CONFIAVEL_TRG DISABLE;
+INSERT INTO ${amb}_SESSAO.DISPOSITIVO_CONFIAVEL (USUARIO_ID, TOKEN_HASH, CRIADO_EM, EXPIRA_EM)
+SELECT ID, LOWER(RAWTOHEX(STANDARD_HASH('$marca-cv', 'SHA256'))), SYS_EXTRACT_UTC(SYSTIMESTAMP) - INTERVAL '40' DAY, SYS_EXTRACT_UTC(SYSTIMESTAMP) - INTERVAL '8' DAY
+  FROM ${amb}_LOGIN.USUARIO WHERE EMAIL_INDICE = LOWER(RAWTOHEX(STANDARD_HASH('$marca', 'SHA256')));
+INSERT INTO ${amb}_SESSAO.DISPOSITIVO_CONFIAVEL (USUARIO_ID, TOKEN_HASH, CRIADO_EM, EXPIRA_EM)
+SELECT ID, LOWER(RAWTOHEX(STANDARD_HASH('$marca-cn', 'SHA256'))), SYS_EXTRACT_UTC(SYSTIMESTAMP), SYS_EXTRACT_UTC(SYSTIMESTAMP) + INTERVAL '30' DAY
+  FROM ${amb}_LOGIN.USUARIO WHERE EMAIL_INDICE = LOWER(RAWTOHEX(STANDARD_HASH('$marca', 'SHA256')));
 COMMIT;
+ALTER TRIGGER ${amb}_SESSAO.DISPOSITIVO_CONFIAVEL_TRG ENABLE;
 "@ | Out-Null
     Invoke-Sys "EXEC DBMS_SCHEDULER.RUN_JOB('KAWASHI_LIMPEZA_SESSAO_JOB');" | Out-Null
     $restam = Invoke-Sys "SELECT 'T=' || SUM(CASE WHEN TOKEN_HASH = LOWER(RAWTOHEX(STANDARD_HASH('$marca-velho', 'SHA256'))) THEN 1 ELSE 0 END) || ':' || SUM(CASE WHEN TOKEN_HASH = LOWER(RAWTOHEX(STANDARD_HASH('$marca-novo', 'SHA256'))) THEN 1 ELSE 0 END) FROM ${amb}_SESSAO.TOKEN;"
     $desafios = Invoke-Sys "SELECT 'D=' || SUM(CASE WHEN VALOR = SUBSTR(LOWER(RAWTOHEX(STANDARD_HASH('$marca-dv', 'SHA256'))), 1, 43) THEN 1 ELSE 0 END) || ':' || SUM(CASE WHEN VALOR = SUBSTR(LOWER(RAWTOHEX(STANDARD_HASH('$marca-dn', 'SHA256'))), 1, 43) THEN 1 ELSE 0 END) FROM ${amb}_SESSAO.DESAFIO;"
+    $computadores = Invoke-Sys "SELECT 'C=' || SUM(CASE WHEN TOKEN_HASH = LOWER(RAWTOHEX(STANDARD_HASH('$marca-cv', 'SHA256'))) THEN 1 ELSE 0 END) || ':' || SUM(CASE WHEN TOKEN_HASH = LOWER(RAWTOHEX(STANDARD_HASH('$marca-cn', 'SHA256'))) THEN 1 ELSE 0 END) FROM ${amb}_SESSAO.DISPOSITIVO_CONFIAVEL;"
+    $results += New-TestResult -Name "O job de limpeza tambem apaga o computador de confianca vencido ha mais de 7 dias, e deixa o que ainda vale" -Passed ($computadores -match 'C=0:1') -Details $computadores
     $results += New-TestResult -Name "O job de limpeza apaga o token vencido ha mais de 7 dias e o desafio de passkey vencido ha mais de 1 dia, e deixa os validos (quem apaga e o banco, nao a API)" -Passed (($restam -match 'T=0:1') -and ($desafios -match 'D=0:1')) -Details "$restam $desafios"
 
     # --- chave USUARIO -> PESSOA e a procedure que a cria ------------------------------------
@@ -150,7 +161,7 @@ COMMIT;
 finally {
     Write-Host "-> Limpando: contas de teste e linhas de teste do login..."
     Invoke-Sys "DELETE FROM ${amb}_SESSAO.DESAFIO WHERE VALOR IN (SUBSTR(LOWER(RAWTOHEX(STANDARD_HASH('$marca-dv', 'SHA256'))), 1, 43), SUBSTR(LOWER(RAWTOHEX(STANDARD_HASH('$marca-dn', 'SHA256'))), 1, 43));`nCOMMIT;" | Out-Null
-    Invoke-Sys "DELETE FROM ${amb}_SESSAO.TOKEN WHERE USUARIO_ID IN (SELECT ID FROM ${amb}_LOGIN.USUARIO WHERE EMAIL_INDICE = LOWER(RAWTOHEX(STANDARD_HASH('$marca', 'SHA256'))));`nDELETE FROM ${amb}_LOGIN.USUARIO WHERE EMAIL_INDICE = LOWER(RAWTOHEX(STANDARD_HASH('$marca', 'SHA256')));`nCOMMIT;" | Out-Null
+    Invoke-Sys "ALTER TRIGGER ${amb}_SESSAO.DISPOSITIVO_CONFIAVEL_TRG ENABLE;`nDELETE FROM ${amb}_SESSAO.DISPOSITIVO_CONFIAVEL WHERE USUARIO_ID IN (SELECT ID FROM ${amb}_LOGIN.USUARIO WHERE EMAIL_INDICE = LOWER(RAWTOHEX(STANDARD_HASH('$marca', 'SHA256'))));`nDELETE FROM ${amb}_SESSAO.TOKEN WHERE USUARIO_ID IN (SELECT ID FROM ${amb}_LOGIN.USUARIO WHERE EMAIL_INDICE = LOWER(RAWTOHEX(STANDARD_HASH('$marca', 'SHA256'))));`nDELETE FROM ${amb}_LOGIN.USUARIO WHERE EMAIL_INDICE = LOWER(RAWTOHEX(STANDARD_HASH('$marca', 'SHA256')));`nCOMMIT;" | Out-Null
     foreach ($u in @($exec, $mig)) {
         if (-not $u) { continue }
         Invoke-Como $engineerConn "ALTER SESSION SET CONTAINER = FREEPDB1;`nDROP USER $u CASCADE;" | Out-Null

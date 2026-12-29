@@ -94,7 +94,7 @@ COMMIT;
     $apaga = @(
         (Invoke-Como $api "DELETE FROM $L.USUARIO_EMPRESA WHERE USUARIO_ID = $u1;"),
         (Invoke-Como $api "DELETE FROM $L.PERFIL WHERE ID = $ope;"),
-        (Invoke-Como $api "DELETE FROM $L.PERFIL_PERMISSAO;"),
+        (Invoke-Como $api "DELETE FROM $L.PERFIL_PERMISSAO;`nROLLBACK;"),
         (Invoke-Como $api "INSERT INTO $L.ADMIN_PLATAFORMA (USUARIO_ID, CONCEDIDO_POR, MOTIVO) VALUES ($u1, 'API', 'me promovendo');"),
         (Invoke-Como $api "INSERT INTO $L.PERMISSAO (CODIGO, DESCRICAO) VALUES ('TUDO', 'tudo');"),
         (Invoke-Como $api "INSERT INTO ${amb}_LOG.LOG_PERMISSAO (ORDEM, EVENTO, EMPRESA_ID, FEITO_POR, HASH) VALUES (0, 'PERFIL_TROCADO', $empresa, 'forjado', '-');"))

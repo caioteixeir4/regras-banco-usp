@@ -6,38 +6,45 @@ do que ele mostra e por quê está desenhado assim.
 
 ## 1. Containers e rede
 
-O ambiente local roda dois containers Docker, isolados numa rede privada, cada um exposto
-numa porta **só desta máquina** (`127.0.0.1`), nunca para a rede:
+O ambiente local roda cinco containers Docker numa rede privada. O banco, o Vault e o e-mail de teste
+sobem com `docker compose up -d`; a API e o site, com o perfil `apps`. O que é publicado sai em portas
+**só desta máquina** (`127.0.0.1`), nunca para a rede; a API não é publicada:
 
 ```mermaid
 flowchart TB
-    subgraph Maquina["Sua máquina (local hoje — AWS no futuro)"]
-        InitScripts["📜 infra/oracle-init/*.sql
-        (01 a 12 — rodam só no 1º boot)"]
+    NAV["Navegador"]
+    TIME["Time, com conta própria<br/>(SQL Developer, DBeaver)"]
+    INIT["infra/oracle-init/*.sql<br/>01 a 20, só no 1º boot"]
+    PS["infra/scripts/*.ps1<br/>(docker exec)"]
 
-        subgraph Rede["kawashi-net (rede Docker privada)"]
-            Oracle["🗄️ kawashi-oracle
-            Oracle Database Free 23ai
-            127.0.0.1:1521"]
-            Vault["🔐 kawashi-vault
-            HashiCorp Vault (modo dev)
-            127.0.0.1:8200"]
-        end
-
-        InitScripts -. montado como volume, roda 1x .-> Oracle
+    subgraph Rede["kawashi-net (rede Docker privada)"]
+        BFF["<b>kawashi-bff</b><br/>site e sessão<br/>127.0.0.1:9090"]
+        API["<b>kawashi-api</b><br/>regras de negócio e login<br/><i>sem porta publicada</i>"]
+        MAIL["<b>kawashi-mailpit</b><br/>e-mail de teste<br/>127.0.0.1:8025 (página)<br/>127.0.0.1:1025 (SMTP)"]
+        ORA[("<b>kawashi-oracle</b><br/>Oracle Database Free<br/>127.0.0.1:1521")]
+        VAU[("<b>kawashi-vault</b><br/>Vault, modo dev (memória)<br/>127.0.0.1:8200")]
     end
 
-    Voce["👤 Você / time
-    (SQL Developer, DBeaver, navegador)"] -- "1521 (SQL)" --> Oracle
-    Voce -- "8200 (HTTP)" --> Vault
+    V1[/"volume kawashi-oracle-dados<br/>o banco"/]
+    V2[/"volume kawashi-oracle-carteira<br/>a chave do TDE"/]
+
+    NAV --> BFF
+    BFF -- "segredo do BFF + token" --> API
+    API -- "AES-256 + SHA-256,<br/>por proxy" --> ORA
+    API --> MAIL
+    TIME -- "1521, cifrado" --> ORA
+    TIME -- "8200" --> VAU
+    PS --> ORA
+    PS --> VAU
+    INIT -.-> ORA
+    ORA --- V1
+    ORA --- V2
 ```
 
 **O que prestar atenção aqui:**
-- Os dois containers só se enxergam um ao outro pelo nome (`kawashi-oracle`, `kawashi-vault`)
-  porque estão na mesma rede Docker (`kawashi-net`) — é assim que uma futura aplicação Spring
-  Boot rodando num terceiro container conseguiria alcançar o banco sem saber IP nenhum.
-- **Portas só na máquina local.** O `docker-compose.yml` publica `127.0.0.1:1521` e
-  `127.0.0.1:8200`. Sem o IP na frente, o Docker publica em todas as interfaces, e qualquer um no
+- Os containers só se enxergam pelo nome (`kawashi-oracle`, `kawashi-vault`...) porque estão na mesma
+  rede Docker (`kawashi-net`). É assim que a API alcança o banco sem saber IP nenhum.
+- **Portas só na máquina local.** O `docker-compose.yml` publica tudo em `127.0.0.1`. Sem o IP na frente, o Docker publica em todas as interfaces, e qualquer um no
   mesmo Wi-Fi alcança o Oracle e o Vault (este em HTTP puro e aceitando o token root, no modo dev).
   Quem precisa acessar de outra máquina vem por VPN ou túnel SSH, não pela rede aberta. A
   `rotina-diaria.ps1` confere o container **ao vivo** todo dia e acusa porta exposta.
@@ -56,6 +63,28 @@ flowchart TB
   precisa rodar de novo toda vez que o container é recriado (ver
   [`infra/oracle-init/09_environments.sql`](../oracle-init/09_environments.sql) e o README
   para o que muda quando isso for para produção/AWS).
+
+### 1.1 A ordem em que as peças nascem
+
+Cada etapa usa algo que a anterior criou. Pular uma é a causa mais comum de erro num ambiente novo:
+
+```mermaid
+flowchart LR
+    A["<b>docker compose up</b><br/>20 scripts: contas, perfis,<br/>schemas, gatilhos, auditoria"]
+    B["<b>vault-init</b><br/>cofre e logins"]
+    C["<b>enable-tde</b><br/>disco cifrado"]
+    D["<b>apply-network-hardening</b><br/>conexão cifrada"]
+    E["<b>create-api-account</b> (2x)<br/>execução e migração,<br/>e o .env da API"]
+    F["<b>1ª subida da API</b><br/>Flyway cria os cadastros"]
+    G["<b>afterMigrate</b><br/>KAWASHI_LIGAR_LOGIN_PESSOA<br/>KAWASHI_LIGAR_VPD"]
+    H["<b>criar-usuario</b> (API)<br/>primeira pessoa"]
+    I["<b>conceder-admin-plataforma</b><br/>quem cria empresas"]
+    A --> B --> C --> D --> E --> F --> G --> H --> I
+```
+
+A volta do `afterMigrate` ao banco existe porque as tabelas de cadastro só nascem com a API: a chave
+`USUARIO → PESSOA` e o filtro da Infra (VPD) precisam esperar por elas, mas quem os cria é o `SYS`, e
+não a API.
 
 ## 2. Ambientes de ciclo de vida (schemas) e quem acessa o quê
 
@@ -192,31 +221,34 @@ flowchart LR
         (4 tabelas de controle: IPs, ferramentas, log, fallback)"]
         R2["🧭 Ambientes, RBAC e proxy
         (quem alcança o quê)"]
-        R3["🧾 Schema de log da aplicação
-        (a API só insere)"]
+        R3["🧾 Schemas LOG, LOGIN e SESSAO
+        (a API usa, mas não é dona)"]
     end
 
     subgraph Tabelas["tabelas-api-banco-usp"]
         T1["📋 Cadastros
         EMPRESA, FILIAL, PESSOA, CONTATO, ENDERECO"]
-        T2["🔑 Login e autorização (a fazer)
-        schemas LOGIN e SESSAO"]
+        T2["🔑 Uso do login e da autorização
+        (as tabelas são criadas aqui)"]
         T3["🔌 API do banco"]
     end
 
     Tabelas -- "roda dentro dos schemas de" --> R2
     T3 -- "registra em" --> R3
+    T2 -- "lê e grava, sem apagar" --> R3
 ```
 
 **O que prestar atenção aqui:**
-- Só duas coisas com tabela ficam aqui: as **4 tabelas de controle** de segurança
+- Só três coisas com tabela ficam aqui: as **4 tabelas de controle** de segurança
   (`KAWASHI_ALLOWED_IPS`, `KAWASHI_FORBIDDEN_TOOLS`, `KAWASHI_SECURITY_LOG` e o fallback, em
-  `03`) e as **tabelas de log da aplicação** do `11` (seção 2.1).
+  `03`), as **tabelas de log da aplicação** do `11` (seção 2.1) e as do **login, da autorização e da
+  sessão** (`13` a `20`, seções 2.5 a 2.12). O motivo é o mesmo nas três: quem cria a tabela é dono dela,
+  e a API não pode ser dona do que a vigia.
 - Criar uma conta de banco (pessoa ou API) **não depende de nenhuma tabela de negócio**: a
   identidade vive no dicionário do Oracle (`DBA_USERS`, `DBA_PROXIES`) e a senha no Vault. As
   únicas tabelas tocadas no caminho são as 4 de controle de segurança: os triggers de auditoria
   gravam em `KAWASHI_SECURITY_LOG` e o de logon lê `KAWASHI_ALLOWED_IPS`/`KAWASHI_FORBIDDEN_TOOLS`.
-  O `USUARIO` do repositório de tabelas será o usuário do **site** — outro conceito, que nunca é
+  O `USUARIO` do schema `LOGIN` é o usuário do **site** — outro conceito, que nunca é
   uma conta de banco.
 - **Dois logs diferentes, de propósito.** `KAWASHI_SECURITY_LOG` é a trilha do **banco** (quem
   conectou, quem criou tabela, quem recebeu privilégio). `LOG_ALTERACAO`/`LOG_ACESSO` são os logs
@@ -224,9 +256,6 @@ flowchart LR
 - **Nada se perdeu.** A tag git `dominio-completo-pre-separacao` (commit `cadb773`) guarda o
   repositório inteiro como estava antes da separação. Para ler qualquer arquivo de lá:
   `git show dominio-completo-pre-separacao:infra/oracle-init/12_exemplo_dominio_kawashi_core.sql`.
-- **Em aberto** (ver Technical Debts no README): os schemas `LOGIN` e `SESSAO` da próxima etapa da
-  API, que também serão criados aqui, com as permissões descritas em
-  `tabelas-api-banco-usp/docs/modelo-de-dados.md`.
 
 ## 2.3 A API entra pelo mesmo caminho das pessoas
 
@@ -493,8 +522,8 @@ sequenceDiagram
     A--)P: e-mail "a empresa B convidou você"
     A-->>G: 202 "enviado para p***@dominio" (sempre igual)
     P->>A: entra (passkey ou senha) e aceita
-    A->>D: USUARIO_EMPRESA com CONVITE_VINCULO_ID; convite ACEITO por USUARIO:<a pessoa>
-    D->>D: gatilho: só o convidado aceita; CONVITE_ACEITO nos dois logs, com o IP
+    A->>D: USUARIO_EMPRESA com CONVITE_VINCULO_ID, convite ACEITO por USUARIO:<a pessoa>
+    D->>D: gatilho: só o convidado aceita, CONVITE_ACEITO nos dois logs, com o IP
 ```
 
 | O que fica registrado | Onde | Pode mudar? |
@@ -515,6 +544,22 @@ de negócio (`EMPRESA`, `FILIAL`, `PESSOA`, `CONTATO`, `ENDERECO`) de cada ambie
 entrou por proxy é uma pessoa de perfil Infra ou EstagiarioInfra no cadastro de contas, o Oracle
 acrescenta `1 = 0` a toda consulta, inclusão, alteração e exclusão; para todo o resto, nada muda.
 
+```mermaid
+flowchart TB
+    Q(["consulta em PESSOA"]) --> J{"é um job<br/>(BG_JOB_ID)?"}
+    J -- sim --> N["acrescenta <b>1 = 0</b><br/>0 linhas, 0 alterações"]
+    J -- não --> P{"entrou por proxy?<br/>(PROXY_USER)"}
+    P -- não --> S["sem filtro"]
+    P -- sim --> C{"perfil no cadastro de contas<br/>é Infra ou EstagiarioInfra?"}
+    C -- sim --> N
+    C -- não --> S
+```
+
+- **Job também é barrado.** Quem entra por proxy pode criar um job, e o job roda sem `PROXY_USER`: seria
+  um jeito de fugir do filtro. Nenhum job do sistema precisa ler cadastro.
+- **O que o VPD não faz.** Ele filtra linhas, não comandos: `TRUNCATE`, `DROP` e `CREATE TRIGGER`, para quem
+  tem o schema do ambiente, não passam por ele (ficam na auditoria de DDL). E não separa uma empresa da
+  outra: esse isolamento é da API.
 - Olha a pessoa (`PROXY_USER`), e não as roles: entrando por proxy, a sessão tem as roles do schema do
   ambiente, não as da pessoa.
 - Não passam pelo filtro: o `SYS` e quem tiver `EXEMPT ACCESS POLICY` (conceder isso é DDL e fica no
@@ -558,17 +603,17 @@ sequenceDiagram
     participant D as Banco
     N->>B: identificador + senha (e o cookie do computador de confiança, se houver)
     B->>A: /api/auth/senha/login (cookie vira X-Kawashi-Dispositivo)
-    A->>D: confere o Argon2id; conta bloqueada? 2FA ativo? computador de confiança válido?
+    A->>D: confere o Argon2id, conta bloqueada? 2FA ativo? computador de confiança válido?
     alt 2FA ativo e computador desconhecido
         A->>D: DESAFIO SEGUNDO_FATOR preso ao usuário
         A-->>N: segundoFator: true (sem sessão)
         N->>B: código do app (e "confiar neste computador")
         B->>A: /api/auth/senha/segundo-fator
-        A->>D: TOTP_ULTIMO_PASSO (o mesmo código não vale de novo); DISPOSITIVO_CONFIAVEL se confiar
+        A->>D: TOTP_ULTIMO_PASSO (o mesmo código não vale de novo), DISPOSITIVO_CONFIAVEL se confiar
     end
     A->>D: TOKEN (administrador sem 2FA: escopo CONFIGURAR_2FA)
     A-->>B: token (+ segredo do computador, que vira cookie HttpOnly)
-    B-->>N: cookie de sessão; o token e o segredo ficam fora da página
+    B-->>N: cookie de sessão, o token e o segredo ficam fora da página
 ```
 
 **Próxima etapa:** 2FA obrigatório também para as contas do banco da equipe (programadores, infra,
@@ -615,6 +660,10 @@ sequenceDiagram
 
 ## Documentos relacionados
 
+- [`diagramas.md`](https://github.com/caioteixeir4/tabelas-api-banco-usp/blob/main/docs/diagramas.md) (repositório
+  da API) — o sistema inteiro em 12 diagramas: contexto, login por risco, sessão, trilha, ameaças.
+- [`avaliacao.md`](https://github.com/caioteixeir4/tabelas-api-banco-usp/blob/main/docs/avaliacao.md) (repositório da
+  API) — como a arquitetura é avaliada, com cenários e a trilha como evidência.
 - [`resumo-visual.html`](resumo-visual.html) — resumo de uma página do repositório inteiro (abrir no
   navegador).
 - [`criar-novo-usuario.md`](criar-novo-usuario.md) — guia do administrador para criar acesso

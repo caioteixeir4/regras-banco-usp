@@ -76,9 +76,12 @@ SELECT 'OK' FROM dual;
     $results += New-TestResult -Name "A pessoa de Desenvolvimento, pelo mesmo caminho, ve as mesmas linhas que o SYS (o VPD so afeta a Infra)" -Passed ($temLinhas -and ($deDev -eq $sys)) -Details "SYS: $sys`nDev: $deDev"
 
     # --- nem altera ------------------------------------------------------------------------------------
-    $insere = Invoke-Como $connInfra "INSERT INTO $amb.EMPRESA (CNPJ, RAZAO_SOCIAL) VALUES ('11222333000181', 'Infra tentando');"
-    $altera = Invoke-Como $connInfra "UPDATE $amb.PESSOA SET NOME = 'alterado pela infra';"
-    $results += New-TestResult -Name "A pessoa de Infra nao insere (ORA-28115, violacao da politica) e o UPDATE nao acha nenhuma linha (0 linhas)" -Passed (($insere -match 'ORA-28115') -and ($altera -match '0 rows updated')) -Details "$insere`n$altera"
+    # Se a protecao falhar, o teste nao pode estragar o ambiente: uma linha so, e sempre com ROLLBACK
+    # (sem ele, o sqlplus grava ao sair).
+    $umaPessoa = [regex]::Match((Invoke-Sys "SELECT 'I=' || MAX(ID) FROM $amb.PESSOA;"), 'I=(\d+)').Groups[1].Value
+    $insere = Invoke-Como $connInfra "INSERT INTO $amb.EMPRESA (CNPJ, RAZAO_SOCIAL) VALUES ('11222333000181', 'Infra tentando');`nROLLBACK;"
+    $altera = Invoke-Como $connInfra "UPDATE $amb.PESSOA SET NOME = 'alterado pela infra' WHERE ID = $umaPessoa;`nROLLBACK;"
+    $results += New-TestResult -Name "A pessoa de Infra nao insere (ORA-28115, violacao da politica) e o UPDATE nao acha nenhuma linha (0 linhas)" -Passed ($umaPessoa -and ($insere -match 'ORA-28115') -and ($altera -match '0 rows updated')) -Details "$insere`n$altera"
 
     # --- nem por um job ----------------------------------------------------------------------------------
     # Um job do schema do ambiente roda SEM proxy: a sessao nao tem pessoa. Copiar as linhas por ele nao pode funcionar.

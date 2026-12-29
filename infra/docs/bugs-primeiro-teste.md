@@ -871,3 +871,53 @@ Depois de todas as correções, rodamos o fluxo completo do zero (`create-team-m
 (`JOAO_TESTE[KAWASHI_ENV_DEV]`), que o usuário conseguia criar e derrubar uma tabela atuando
 como o schema do ambiente, com a auditoria capturando corretamente `PROXY_USER = JOAO_TESTE`.
 Todos os artefatos de teste foram removidos depois.
+
+## 34. (bug real) A equipe de Infra fugia do VPD criando um job
+
+**Sintoma.** Quem tem perfil Infra não lê linha de negócio (`19_vpd_infra.sql`). Mas a mesma pessoa podia
+criar um job no schema do ambiente, e o job lia tudo.
+
+**Causa.** O filtro decide pela pessoa que entrou por proxy (`PROXY_USER`), e o job roda em segundo plano,
+numa sessão sem proxy: para a função, não era ninguém da Infra.
+
+**Correção.** Dentro de um job (`BG_JOB_ID` preenchido) o filtro devolve sempre `1 = 0`. Nenhum job do
+sistema lê cadastro. Coberto por `Test-VpdInfra.ps1`.
+
+## 35. (bug real) O computador de confiança vencido nunca era apagado
+
+**Sintoma.** O job `KAWASHI_LIMPEZA_SESSAO_JOB` apaga o que venceu no schema `SESSAO`, menos a tabela
+`DISPOSITIVO_CONFIAVEL`. O registro vencido não dispensava código nenhum, mas ficava guardado para sempre,
+com o IP e o nome do computador: dado pessoal sem uso.
+
+**Causa.** O job é do `13`; a tabela só entrou no `20`. E, num banco que já existia, rodar o `13` de novo
+não mudava o job, só ignorava o erro "já existe".
+
+**Correção.** O job apaga também o computador vencido há mais de 7 dias, e o `13` agora atualiza a ação do
+job que já existe. Coberto por `Test-SchemaLogin.ps1`.
+
+## 36. (bug real) Fim de linha do Windows quebrava o script da conexão cifrada
+
+**Sintoma.** `apply-network-hardening.ps1` parou de funcionar, para aplicar e para desfazer, com
+`set: -: invalid option` e `cd: $'...admin\r': No such file or directory`. A configuração que já estava no
+banco continuou valendo.
+
+**Causa.** O Git no Windows (`core.autocrlf=true`) grava os arquivos com CRLF ao trocar de branch ou clonar.
+O script manda um texto de várias linhas para o bash do contêiner, e o CR ia junto no fim de cada linha.
+
+**Correção.** Um `.gitattributes` fixa LF nos `.ps1`, `.sql` e `.sh`, e a função que fala com o contêiner tira
+o CR de qualquer jeito. Coberto por `Test-ConexaoCifrada.ps1`, que foi quem acusou.
+
+## 37. (bug real) O teste do VPD estragava dados quando a proteção falhava
+
+**Sintoma.** Onze pessoas de teste do `TESTE_DEV` apareciam no site com o nome "alterado pela infra", e o
+`LOG_ALTERACAO` não tinha a mudança (o log é gravado pela API, e o UPDATE foi direto no banco).
+
+**Causa.** O teste tenta `UPDATE PESSOA SET NOME = ...` como Infra e espera 0 linhas. O comando não
+tinha `WHERE` nem `ROLLBACK`, e o `sqlplus` grava ao sair: a prova do próprio teste, em novembro, trocou de propósito
+a função do filtro por uma que não filtra (`infra/tests/README.md`), e nessa rodada o UPDATE pegou todas as
+linhas. Todas são de até 25/11/2026, e nenhuma pessoa criada
+depois foi afetada.
+
+**Correção.** O teste mexe em uma linha só e sempre desfaz. Os outros testes que tentam um `DELETE` proibido
+(`Test-SchemaLogin.ps1`, `Test-Autorizacao.ps1`) ganharam `ROLLBACK` também. A regra que fica: teste de
+proteção tem de ser inofensivo quando a proteção falha.

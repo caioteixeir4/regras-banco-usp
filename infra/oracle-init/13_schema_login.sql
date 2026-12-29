@@ -420,26 +420,34 @@ END;
 -- Limpeza diaria do que ja venceu (o schema SESSAO e o lugar do que expira).
 -- A API nao apaga nada: quem apaga e este job do banco.
 -- Token: 7 dias depois do teto. Desafio: 1 dia depois de vencer. Bloqueio de IP: 1 dia depois.
+-- Computador de confianca (tabela criada no 20): 7 dias depois de vencer.
 -- (A historia continua no LOG_SEGURANCA e na TENTATIVA_LOGIN.)
 -- ---------------------------------------------------------------------------
-BEGIN
-    DBMS_SCHEDULER.CREATE_JOB(
-        job_name        => 'KAWASHI_LIMPEZA_SESSAO_JOB',
-        job_type        => 'PLSQL_BLOCK',
-        job_action      => q'[BEGIN
+DECLARE
+    v_acao VARCHAR2(4000) := q'[BEGIN
             FOR u IN (SELECT username FROM dba_users WHERE username LIKE 'KAWASHI\_ENV\_%\_SESSAO' ESCAPE '\') LOOP
                 EXECUTE IMMEDIATE 'DELETE FROM ' || u.username || '.TOKEN WHERE EXPIRA_ABSOLUTO_EM < SYS_EXTRACT_UTC(SYSTIMESTAMP) - INTERVAL ''7'' DAY';
                 EXECUTE IMMEDIATE 'DELETE FROM ' || u.username || '.DESAFIO WHERE EXPIRA_EM < SYS_EXTRACT_UTC(SYSTIMESTAMP) - INTERVAL ''1'' DAY';
                 EXECUTE IMMEDIATE 'DELETE FROM ' || u.username || '.BLOQUEIO_IP WHERE BLOQUEADO_ATE < SYS_EXTRACT_UTC(SYSTIMESTAMP) - INTERVAL ''1'' DAY';
+                FOR d IN (SELECT 1 FROM dba_tables WHERE owner = u.username AND table_name = 'DISPOSITIVO_CONFIAVEL') LOOP
+                    EXECUTE IMMEDIATE 'DELETE FROM ' || u.username || '.DISPOSITIVO_CONFIAVEL WHERE EXPIRA_EM < SYS_EXTRACT_UTC(SYSTIMESTAMP) - INTERVAL ''7'' DAY';
+                END LOOP;
             END LOOP;
             COMMIT;
-        END;]',
+        END;]';
+BEGIN
+    DBMS_SCHEDULER.CREATE_JOB(
+        job_name        => 'KAWASHI_LIMPEZA_SESSAO_JOB',
+        job_type        => 'PLSQL_BLOCK',
+        job_action      => v_acao,
         start_date      => SYSTIMESTAMP,
         repeat_interval => 'FREQ=DAILY;BYHOUR=3;BYMINUTE=30',
         enabled         => TRUE,
-        comments        => 'Kawashi: apaga sessoes, desafios e bloqueios de IP vencidos (13_schema_login.sql).');
+        comments        => 'Kawashi: apaga sessoes, desafios, bloqueios de IP e computadores de confianca vencidos (13_schema_login.sql).');
 EXCEPTION
     WHEN OTHERS THEN
-        IF SQLCODE != -27477 THEN RAISE; END IF;  -- o job ja existe
+        IF SQLCODE != -27477 THEN RAISE; END IF;
+        -- o job ja existe: so atualiza o que ele faz
+        DBMS_SCHEDULER.SET_ATTRIBUTE('KAWASHI_LIMPEZA_SESSAO_JOB', 'job_action', v_acao);
 END;
 /

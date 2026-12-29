@@ -261,29 +261,29 @@
 
     <dl class="glance">
       <div class="glance-row"><dt>O que é</dt><dd>As regras de segurança do banco, escritas em SQL e PowerShell, que rodam contra um Oracle de verdade.</dd></div>
-      <div class="glance-row"><dt>Onde roda</dt><dd>Dois containers Docker: Oracle Database Free e HashiCorp Vault.</dd></div>
+      <div class="glance-row"><dt>Onde roda</dt><dd>Cinco containers Docker: Oracle Database Free, HashiCorp Vault, e-mail de teste, a API e o site.</dd></div>
       <div class="glance-row"><dt>O que protege</dt><dd>Senha, sessão, auditoria, logon, privilégios mínimos e 6 ambientes separados.</dd></div>
       <div class="glance-row"><dt>Quem entra</dt><dd>Pessoas, por perfil, atuando como o schema do ambiente (proxy). A API entra pelo mesmo caminho, com uma conta de serviço por ambiente.</dd></div>
-      <div class="glance-row"><dt>Como se prova</dt><dd>375 casos de teste em 43 arquivos, todos passando, rodando contra Oracle e Vault reais.</dd></div>
-      <div class="glance-row"><dt>O que não está aqui</dt><dd>Tabelas de negócio e a API do banco. Vão para o <code>tabelas-api-banco-usp</code>.</dd></div>
+      <div class="glance-row"><dt>Como se prova</dt><dd>433 casos de teste em 50 arquivos, todos passando, rodando contra Oracle e Vault reais.</dd></div>
+      <div class="glance-row"><dt>O que não está aqui</dt><dd>As tabelas de cadastro e a API (<code>tabelas-api-banco-usp</code>) e o site (<code>bff-banco-usp</code>).</dd></div>
     </dl>
 
     <div class="stats">
-      <div class="stat"><b>11</b><span>scripts de bootstrap</span></div>
+      <div class="stat"><b>20</b><span>scripts de bootstrap</span></div>
       <div class="stat"><b>6</b><span>ambientes</span></div>
       <div class="stat"><b>5</b><span>perfis de acesso</span></div>
-      <div class="stat"><b>4</b><span>tabelas de controle</span></div>
-      <div class="stat"><b>375</b><span>casos de teste</span></div>
-      <div class="stat"><b>31</b><span>achados documentados</span></div>
+      <div class="stat"><b>5</b><span>tabelas de controle</span></div>
+      <div class="stat"><b>433</b><span>casos de teste</span></div>
+      <div class="stat"><b>37</b><span>achados documentados</span></div>
     </div>
   </header>
 
   <section id="escopo" class="section">
     <span class="section-tag">Escopo</span>
-    <h2>Este repositório guarda as regras, não as tabelas</h2>
+    <h2>Este repositório guarda as regras, não os cadastros</h2>
     <p class="desc">
-      As tabelas de negócio e a API do banco vão para o <code>tabelas-api-banco-usp</code>, que roda sobre as
-      regras daqui. Regra muda pouco e com revisão pesada. Tabela muda toda semana.
+      As tabelas de cadastro e a API ficam no <code>tabelas-api-banco-usp</code>, que roda sobre as regras
+      daqui. As de log, login e sessão ficam aqui: quem cria a tabela é dono dela, e a API não pode ser dona do que a vigia. Regra muda pouco e com revisão pesada. Tabela muda toda semana.
     </p>
 
     <div class="diagram-frame">
@@ -292,14 +292,15 @@ flowchart LR
     subgraph REGRAS["regras-banco-usp (este repositório)"]
         R1["Hardening, auditoria&lt;br/&gt;e trilha de segurança"]
         R2["Ambientes, perfis e proxy"]
-        R3["Schema de log da aplicação&lt;br/&gt;a API só insere"]
+        R3["Schemas LOG, LOGIN e SESSAO&lt;br/&gt;a API usa, mas não é dona"]
     end
     subgraph TABELAS["tabelas-api-banco-usp"]
         T1["Cadastros&lt;br/&gt;EMPRESA, FILIAL, PESSOA, CONTATO, ENDERECO"]
-        T2["Login e autorização&lt;br/&gt;a fazer"]
+        T2["Uso do login e da autorização"]
         T3["API do banco"]
     end
     T3 -- "registra em" --> R3
+    T2 -- "lê e grava, sem apagar" --> R3
     TABELAS -- "roda dentro dos schemas de" --> R2
       </pre>
     </div>
@@ -310,15 +311,16 @@ flowchart LR
         <ul>
           <li>As 4 tabelas de controle de segurança</li>
           <li>As tabelas de log da aplicação (<code>LOG_ALTERACAO</code>, <code>LOG_ACESSO</code>), uma cópia por ambiente, para a API não ser dona delas</li>
+          <li>As tabelas do login, da autorização e da sessão, com as travas que valem até para o DBA</li>
           <li>Hardening, ambientes, perfis, auditoria, Vault, scripts e testes</li>
         </ul>
       </div>
       <div class="card">
-        <h3>Vai para o tabelas-api-banco-usp</h3>
+        <h3>Fica no tabelas-api-banco-usp</h3>
         <ul>
-          <li>Tabelas padrão completas: <code>ENDERECO</code>, <code>EMPRESA</code>, <code>FILIAL</code>, <code>CONTATO</code>, <code>SOCIO</code></li>
-          <li>Schemas <code>ORGANIZACOES</code>, <code>LOGIN</code> e <code>ADMINISTRACAO</code></li>
-          <li>A API do banco, em Java 24 e Spring Boot, que já cobre as 6 tabelas padrão</li>
+          <li>Os cadastros: <code>EMPRESA</code>, <code>FILIAL</code>, <code>PESSOA</code>, <code>CONTATO</code> e <code>ENDERECO</code></li>
+          <li>A API, em Java 24 e Spring Boot: regras de negócio, login, autorização e cifra dos dados pessoais</li>
+          <li>Os diagramas do sistema inteiro (<code>docs/diagramas.md</code>) e a avaliação por cenários (<code>docs/avaliacao.md</code>)</li>
         </ul>
       </div>
       <div class="card">
@@ -339,10 +341,10 @@ flowchart LR
 
   <section id="docker" class="section">
     <span class="section-tag">Infraestrutura</span>
-    <h2>Dois containers numa rede privada</h2>
+    <h2>Cinco containers numa rede privada</h2>
     <p class="desc">
       O ambiente sobe com <code>docker compose up</code> a partir de <code>infra/</code>. O Oracle guarda os dados e
-      as regras. O Vault guarda as senhas temporárias de quem está entrando.
+      as regras, o Vault guarda os segredos, e o Mailpit recebe os e-mails de teste. A API e o site sobem com o perfil <code>apps</code>.
     </p>
 
     <div class="diagram-frame">
@@ -350,15 +352,22 @@ flowchart LR
 flowchart TB
     VOCE["Você e o time&lt;br/&gt;sqlplus, DBeaver, navegador"]
     subgraph HOST["Sua máquina · Docker Compose"]
-        INIT["infra/oracle-init/*.sql&lt;br/&gt;11 scripts"]
+        INIT["infra/oracle-init/*.sql&lt;br/&gt;20 scripts"]
         SCR["Scripts PowerShell&lt;br/&gt;infra/scripts"]
         subgraph NET["rede kawashi-net (bridge privada)"]
             ORA["kawashi-oracle&lt;br/&gt;Oracle Free · 127.0.0.1:1521&lt;br/&gt;banco FREEPDB1"]
             VLT["kawashi-vault&lt;br/&gt;Vault 1.15.6 · 127.0.0.1:8200&lt;br/&gt;modo dev, em memória"]
+            MAI["kawashi-mailpit&lt;br/&gt;e-mail de teste · 127.0.0.1:8025"]
+            API["kawashi-api&lt;br/&gt;sem porta publicada"]
+            BFF["kawashi-bff&lt;br/&gt;o site · 127.0.0.1:9090"]
         end
     end
     VOCE -- "1521 · SQL" --> ORA
     VOCE -- "8200 · HTTP" --> VLT
+    VOCE -- "9090 · site" --> BFF
+    BFF -- "segredo + token" --> API
+    API -- "por proxy, cifrado" --> ORA
+    API -- "SMTP" --> MAI
     INIT -. "montado no container, roda 1x no 1º boot" .-> ORA
     SCR -- "docker exec" --> ORA
     SCR -- "docker exec" --> VLT
@@ -371,8 +380,9 @@ flowchart TB
         <p class="where">gvenzl/oracle-free:latest</p>
         <dl class="kv">
           <dt>Banco</dt><dd>Oracle Database Free (23ai), banco <code>FREEPDB1</code></dd>
-          <dt>Porta</dt><dd><code>127.0.0.1:1521</code> (só esta máquina; o container atual ainda publica para a rede até ser recriado)</dd>
-          <dt>1º boot</dt><dd>Roda os 11 scripts de <code>oracle-init</code> e cria as contas da API e do engenheiro a partir do <code>.env</code>. Leva de 1 a 3+ minutos.</dd>
+          <dt>Porta</dt><dd><code>127.0.0.1:1521</code> (só esta máquina)</dd>
+          <dt>Dados</dt><dd>Dois volumes: o banco (<code>kawashi-oracle-dados</code>) e a chave do TDE (<code>kawashi-oracle-carteira</code>)</dd>
+          <dt>1º boot</dt><dd>Roda os 20 scripts de <code>oracle-init</code> e cria as contas da API e do engenheiro a partir do <code>.env</code>. Leva de 1 a 3+ minutos.</dd>
           <dt>Saúde</dt><dd>O compose roda o <code>healthcheck.sh</code> da imagem a cada 10 s, com 30 s de carência, e marca o container como <code>unhealthy</code> após 18 falhas seguidas. Política de reinício: <code>unless-stopped</code>.</dd>
         </dl>
       </div>
@@ -381,9 +391,9 @@ flowchart TB
         <p class="where">hashicorp/vault:1.15.6</p>
         <dl class="kv">
           <dt>Versão</dt><dd>Fixa. A 1.16+ trava no Docker Desktop do Windows.</dd>
-          <dt>Porta</dt><dd><code>127.0.0.1:8200</code> (só esta máquina; idem)</dd>
+          <dt>Porta</dt><dd><code>127.0.0.1:8200</code> (só esta máquina)</dd>
           <dt>Modo</dt><dd>Dev: tudo em memória, token raiz vem do <code>.env</code>. Perde tudo a cada recriação.</dd>
-          <dt>Guarda</dt><dd>Senha temporária de cada pessoa nova e o login pessoal dela. Engine <code>kawashi-secrets</code> (KV v2) e login <code>userpass</code>.</dd>
+          <dt>Guarda</dt><dd>Senha temporária de cada pessoa nova, senhas das contas da API, cópias das chaves e a âncora do log. Engine <code>kawashi-secrets</code> (KV v2) e login <code>userpass</code>.</dd>
         </dl>
       </div>
       <div class="card">
@@ -411,7 +421,7 @@ flowchart TB
     </ol>
 
     <div class="callouts">
-      <div class="callout"><b>Os SQL rodam uma vez</b>Os scripts de <code>oracle-init</code> só executam no primeiro boot. Mudou um arquivo? É preciso recriar o banco do zero com <code>docker compose down -v</code>.</div>
+      <div class="callout"><b>Os SQL rodam uma vez</b>Os scripts de <code>oracle-init</code> só executam no primeiro boot. Mudou um arquivo? Aplique-o à mão no banco que já existe (os mais novos podem rodar de novo sem estragar nada). <code>docker compose down -v</code> apaga o banco.</div>
       <div class="callout"><b>Vault recriado, Vault vazio</b>Toda vez que o container do Vault é recriado, rode <code>vault-init.ps1</code> de novo.</div>
       <div class="callout"><b>Engenheiro nasce com senha expirada</b>Vale já no primeiro boot e toda vez que o banco é recriado. É de propósito, no <code>08_engineer_account.sql</code>. Sem trocar a senha e atualizar o <code>.env</code>, a verificação, o onboarding e a suíte falham com <code>ORA-28001</code>.</div>
     </div>
@@ -419,7 +429,7 @@ flowchart TB
 
   <section id="oracle" class="section">
     <span class="section-tag">Regras do banco</span>
-    <h2>Seis camadas de defesa, em 11 scripts</h2>
+    <h2>Nove camadas de defesa, em 20 scripts</h2>
     <p class="desc">
       As regras do banco são código SQL em <code>infra/oracle-init/</code>, numerado na ordem em que roda. A entrada de pessoas (proxy e roles permitidas) fica nos scripts PowerShell de <code>infra/scripts</code>.
       Cada camada abaixo diz em quais scripts mora.
@@ -487,9 +497,38 @@ flowchart TB
           <li>Trigger libera leitura das tabelas e views novas do schema de Homologação para a role de visualização</li>
         </ul>
       </div>
+      <div class="card">
+        <h3>Login e sessão do site</h3>
+        <p class="where">13 · 16 · 17 · 20</p>
+        <ul>
+          <li>Do banco não sai nada que sirva para entrar: token, convite e código só como SHA-256, senha só como Argon2id, 2FA cifrado pela API</li>
+          <li>Sessão revogada não volta, nem pelo DBA; o computador de confiança também não</li>
+          <li>Trocar senha, 2FA ou identificador vai sozinho para o <code>LOG_SEGURANCA</code>, por gatilho</li>
+          <li>A API não apaga nada: o que venceu sai por um job diário</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Autorização multiempresa</h3>
+        <p class="where">14 · 15 · 18</p>
+        <ul>
+          <li>O cargo é do vínculo da pessoa com cada empresa, e precisa ser um perfil daquela empresa</li>
+          <li>Empresa nunca fica sem administrador; permissão de dar cargo é exclusiva dele</li>
+          <li>Toda troca de cargo vai para o <code>LOG_PERMISSAO</code>: quem, de qual, para qual</li>
+          <li>Aceite dos termos (LGPD) e convite entre empresas guardam quem, quando e de qual IP, sem poder mudar depois</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>A Infra não vê linha de negócio</h3>
+        <p class="where">19</p>
+        <ul>
+          <li>O Oracle acrescenta sozinho um filtro (VPD) que devolve 0 linhas a quem tem perfil de Infra</li>
+          <li>Olha a pessoa que entrou pelo proxy, não o schema; um job criado por ela também é barrado</li>
+          <li>Filtra linhas, não comandos: <code>TRUNCATE</code> e <code>DROP</code> ficam na auditoria de DDL</li>
+        </ul>
+      </div>
     </div>
 
-    <h3>Os 11 scripts, na ordem em que rodam</h3>
+    <h3>Os 20 scripts, na ordem em que rodam</h3>
     <div class="table-frame">
       <table>
         <thead><tr><th>Script</th><th>O que faz</th></tr></thead>
@@ -505,6 +544,15 @@ flowchart TB
           <tr><td>09_environments</td><td>6 ambientes (schemas sem senha, cada um com tablespace), role de visualização e auto-grant em Homologação. O proxy é concedido depois, pelo onboarding</td></tr>
           <tr><td>10_advanced_hardening</td><td>Limite no protocolo, purga da auditoria, <code>EXECUTE</code> revogado de <code>PUBLIC</code></td></tr>
           <tr><td>11_schema_log</td><td>Schema de log da aplicação por ambiente: tabelas, trigger de encadeamento por hash, view de conferência e permissões (só <code>INSERT</code> e <code>SELECT</code>)</td></tr>
+          <tr><td>12_cadastro_de_contas</td><td>Quem é cada conta do banco, o que pode e quando a senha vence; desligamento em um comando</td></tr>
+          <tr><td>13_schema_login</td><td>Schemas <code>LOGIN</code> e <code>SESSAO</code>: usuário, passkey, convite, token, desafio, bloqueio de IP; job de limpeza</td></tr>
+          <tr><td>14_autorizacao</td><td>Perfis, permissões e vínculos por empresa, com as travas de cargo e o <code>LOG_PERMISSAO</code></td></tr>
+          <tr><td>15_aceite_de_termos</td><td>Versões dos termos de uso e da política de privacidade, e a prova de cada aceite</td></tr>
+          <tr><td>16_endurecimento</td><td>Permissões mínimas da API por coluna; token que não muda depois de revogado</td></tr>
+          <tr><td>17_email_e_confirmacao</td><td>Convite por e-mail, confirmação recente da sessão, bloqueio de IPv6 por bloco</td></tr>
+          <tr><td>18_convite_de_vinculo</td><td>Convite para quem já tem conta em outra empresa: só o convidado aceita</td></tr>
+          <tr><td>19_vpd_infra</td><td>O filtro que esconde da equipe de Infra as linhas de negócio</td></tr>
+          <tr><td>20_login_por_senha</td><td>Senha (Argon2id), 2FA, identificadores e computador de confiança</td></tr>
         </tbody>
       </table>
     </div>
@@ -513,9 +561,9 @@ flowchart TB
       <span><b>5</b> triggers</span>
       <span><b>5</b> roles</span>
       <span><b>2</b> perfis</span>
-      <span><b>2</b> procedures/funções</span>
-      <span><b>3</b> jobs agendados</span>
-      <span><b>4</b> tabelas de controle</span>
+      <span><b>9</b> procedures/funções</span>
+      <span><b>5</b> jobs agendados</span>
+      <span><b>5</b> tabelas de controle</span>
     </div>
   </section>
 
@@ -590,10 +638,10 @@ flowchart LR
 
   <section id="tabelas" class="section">
     <span class="section-tag">Tabelas</span>
-    <h2>4 tabelas de controle e o log da aplicação</h2>
+    <h2>5 tabelas de controle, o login, a sessão e os logs</h2>
     <p class="desc">
-      Este repositório só tem tabelas que servem às regras. As quatro de controle são do dono
-      <code>SYS</code>. As de log da aplicação ficam num schema próprio por ambiente.
+      Este repositório só tem tabelas que servem às regras. As cinco de controle são do dono
+      <code>SYS</code>. As do login, da sessão e do log da aplicação ficam em schemas próprios, por ambiente, em que ninguém loga.
     </p>
 
     <div class="table-frame">
@@ -604,6 +652,10 @@ flowchart LR
           <tr><td>KAWASHI_FORBIDDEN_TOOLS</td><td>Padrões de ferramentas cliente proibidas</td><td>Trigger de logon lê</td></tr>
           <tr><td>KAWASHI_SECURITY_LOG</td><td>Trilha de auditoria: logins, logoffs, DDL, concessões, bloqueios</td><td>Os 4 triggers gravam, via procedure</td></tr>
           <tr><td>KAWASHI_SECURITY_LOG_FALLBACK</td><td>Registra a falha quando o log principal não consegue gravar</td><td>A procedure grava, só em caso de falha</td></tr>
+          <tr><td>KAWASHI_CONTA</td><td>Cadastro das contas do banco: nome, cargo, perfil, desligamento</td><td>Os scripts de acesso gravam; o VPD e o painel leem</td></tr>
+          <tr><td>_LOGIN (13 tabelas)</td><td>Usuário, passkey, convites, códigos, perfis, permissões, vínculos, termos e parâmetros</td><td>A API lê e grava, sem apagar</td></tr>
+          <tr><td>_SESSAO (4 tabelas)</td><td>O que vence: token, desafio, IP bloqueado, computador de confiança</td><td>A API grava; um job apaga o vencido</td></tr>
+          <tr><td>_LOG (5 tabelas)</td><td>Alterações, acessos, segurança, tentativas de login e permissões</td><td>A API só insere; <code>LOG_PERMISSAO</code>, só os gatilhos</td></tr>
         </tbody>
       </table>
     </div>
@@ -618,26 +670,32 @@ flowchart LR
     end
     subgraph LOG["KAWASHI_ENV_TESTE_DEV_LOG · ninguém loga aqui"]
         ALT["LOG_ALTERACAO&lt;br/&gt;numerada e encadeada por hash"]
-        ACE["LOG_ACESSO"]
+        SEG["LOG_SEGURANCA&lt;br/&gt;encadeada por hash"]
+        PER["LOG_PERMISSAO&lt;br/&gt;encadeada por hash"]
+        ACE["LOG_ACESSO e TENTATIVA_LOGIN&lt;br/&gt;sem hash"]
+        TRG{{"gatilhos do banco"}}
         CADEIA["LOG_CADEIA&lt;br/&gt;controle interno"]
     end
     API -- "só lê e grava linhas" --> CAD
     API -- "só INSERT e SELECT" --> ALT
+    API -- "só INSERT e SELECT" --> SEG
     API -- "só INSERT e SELECT" --> ACE
+    TRG -- "cargo, senha, 2FA, sessão" --> PER
+    TRG --> SEG
     API -. "sem privilégio" .-> CADEIA
       </pre>
     </div>
     <div class="cards">
       <div class="card flat"><h3>Por que fica neste repositório</h3><ul><li>Quem cria uma tabela é dono dela e consegue apagar as linhas.</li><li>Com o dono sendo um schema em que ninguém loga, "a API só insere" é permissão do banco, não promessa do código.</li></ul></div>
       <div class="card flat"><h3>Quem insere não escolhe nada</h3><ul><li>Um trigger numera cada linha sem buraco, carimba a hora do servidor e grava o hash junto com o da linha anterior.</li><li>Numeração, hora e hash forjados são ignorados.</li></ul></div>
-      <div class="card flat"><h3>Adulteração aparece</h3><ul><li>A view <code>V_LOG_ALTERACAO_QUEBRAS</code> aponta conteúdo alterado, linha do meio apagada e linhas do fim apagadas.</li><li>Vazia quer dizer corrente inteira.</li></ul></div>
+      <div class="card flat"><h3>Adulteração aparece</h3><ul><li>Cada um dos três logs encadeados tem uma view <code>V_..._QUEBRAS</code>, que aponta conteúdo alterado, linha do meio apagada e linhas do fim apagadas.</li><li>Vazia quer dizer corrente inteira.</li></ul></div>
       <div class="card flat"><h3>Âncora fora do banco</h3><ul><li>Quem tem <code>DBA</code> conseguiria recalcular a corrente inteira. Por isso <code>ancorar-log.ps1</code> guarda o último número e hash no Vault.</li><li>A conferência contra o Vault denuncia esse ataque (testado fazendo o ataque de verdade).</li></ul></div>
     </div>
   </section>
 
   <section id="scripts" class="section">
     <span class="section-tag">Operação</span>
-    <h2>12 scripts PowerShell cobrem o dia a dia</h2>
+    <h2>15 scripts PowerShell cobrem o dia a dia</h2>
     <p class="desc">
       Ficam em <code>infra/scripts/</code>. Cada um é independente, sem biblioteca compartilhada.
     </p>
@@ -667,7 +725,7 @@ flowchart LR
         <h3>ancorar-log.ps1</h3>
         <p class="where">[-Acao Ancorar|Conferir] [-Ambiente]</p>
         <ul>
-          <li>Guarda no Vault o último número e hash do log de alterações de cada ambiente</li>
+          <li>Guarda no Vault o último número e hash dos três logs encadeados de cada ambiente</li>
           <li><code>-Acao Conferir</code> compara o banco com a âncora e sai com código 1 se algo mudou, sumiu ou encolheu</li>
           <li>Recusa ancorar por cima de uma divergência</li>
         </ul>
@@ -741,6 +799,30 @@ flowchart LR
           <li>Só imprime: a conferência é manual</li>
         </ul>
       </div>
+      <div class="card">
+        <h3>criar-approle.ps1</h3>
+        <p class="where">-Aplicacao api|bff -Ambiente [-Ligar]</p>
+        <ul>
+          <li>Papel da aplicação no Vault, que só lê os segredos dela</li>
+          <li>Com <code>-Ligar</code>, a aplicação passa a ler os segredos na subida e não sobe sem o Vault</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>conceder-admin-plataforma.ps1</h3>
+        <p class="where">-Ambiente -UsuarioId -Motivo [-Revogar]</p>
+        <ul>
+          <li>O único jeito de alguém virar administrador da plataforma: a API não consegue</li>
+          <li>A concessão e o motivo vão para o <code>LOG_SEGURANCA</code></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>publicar-termo.ps1</h3>
+        <p class="where">-Ambiente -Documento -Versao -Arquivo</p>
+        <ul>
+          <li>Publica uma versão nova dos termos ou da política de privacidade</li>
+          <li>Todo mundo precisa aceitar de novo antes de continuar usando</li>
+        </ul>
+      </div>
     </div>
 
     <p class="note" style="margin-top:14px">Quase todos aceitam <code>-EnvFile</code> para apontar outro arquivo de configuração (padrão: <code>infra/.env</code>).</p>
@@ -757,16 +839,16 @@ flowchart LR
 
   <section id="testes" class="section">
     <span class="section-tag">Prova</span>
-    <h2>375 casos em 43 arquivos, contra Oracle e Vault reais</h2>
+    <h2>433 casos em 50 arquivos, contra Oracle e Vault reais</h2>
     <p class="desc">
       Nada de mock. Cada teste cria os próprios dados descartáveis e limpa tudo no final, mesmo se falhar
       no meio. Rodar um teste sozinho ou todos dá o mesmo resultado.
     </p>
 
-    <div class="bar" role="img" aria-label="Distribuição dos 375 casos: 6 unitários, 61 caixa-branca, 286 caixa-preta, 22 outros">
+    <div class="bar" role="img" aria-label="Distribuição dos 433 casos: 6 unitários, 63 caixa-branca, 342 caixa-preta, 22 outros">
       <i style="flex:6;background:var(--c4)"></i>
-      <i style="flex:61;background:var(--c2)"></i>
-      <i style="flex:286;background:var(--c1)"></i>
+      <i style="flex:63;background:var(--c2)"></i>
+      <i style="flex:342;background:var(--c1)"></i>
       <i style="flex:22;background:var(--c3)"></i>
     </div>
     <div class="legend">
@@ -777,12 +859,12 @@ flowchart LR
       </div>
       <div class="lg">
         <h3><i style="background:var(--c2)"></i>Caixa-branca</h3>
-        <p class="n">11 arquivos · 61 casos</p>
+        <p class="n">11 arquivos · 63 casos</p>
         <p>Olha por dentro: parâmetros do perfil, privilégios exatos de cada role, triggers, jobs, trilha de auditoria e o inventário do banco.</p>
       </div>
       <div class="lg">
         <h3><i style="background:var(--c1)"></i>Caixa-preta</h3>
-        <p class="n">27 arquivos · 286 casos</p>
+        <p class="n">34 arquivos · 342 casos</p>
         <p>Olha de fora: quem consegue entrar, onde, e o que pode fazer. Só importa a resposta do login e do SQL.</p>
       </div>
       <div class="lg">
@@ -823,16 +905,16 @@ flowchart LR
 
 # um teste específico
 ./infra/tests/caixa-preta/Test-MatrizAcessoPorPerfil.ps1</pre>
-    <p class="note">Última rodada completa: 18/11/2026, <strong>375 passaram, 0 falharam</strong>.</p>
+    <p class="note">Última rodada completa: 29/12/2026, <strong>433 passaram, 0 falharam</strong>.</p>
   </section>
 
   <section id="achados" class="section">
     <span class="section-tag">Achados</span>
-    <h2>23 itens no log: 15 bugs corrigidos e 8 achados e decisões</h2>
+    <h2>37 itens no log: 25 bugs corrigidos e 12 achados e decisões</h2>
     <p class="desc">
       Quase tudo isso só apareceu rodando de verdade, nunca lendo o código. O registro completo, com
-      sintoma, causa e correção, está em <code>infra/docs/bugs-primeiro-teste.md</code>. Estes são seis
-      deles, entre os de maior peso para auditoria e controle de acesso (11 e 15).
+      sintoma, causa e correção, está em <code>infra/docs/bugs-primeiro-teste.md</code>. Estes são nove
+      deles, entre os de maior peso para auditoria e controle de acesso.
     </p>
     <div class="cards">
       <div class="find"><span class="no">achado 11 · bug</span><h3>A trilha de auditoria própria nunca gravou uma linha</h3><p>Desde o primeiro boot. Só a suíte automatizada percebeu.</p></div>
@@ -841,6 +923,11 @@ flowchart LR
       <div class="find"><span class="no arq">achado 16 · arquitetura</span><h3>No mesmo ambiente, qualquer um apaga o que outro criou</h3><p>A posse é do schema compartilhado, não da pessoa. Motivou separar o teste por equipe e criar os schemas de serviço.</p></div>
       <div class="find"><span class="no">achado 17 · bug</span><h3><code>REFERENCES</code> habilita a FK, mas não dá leitura</h3><p>O primeiro <code>JOIN</code> entre serviço e padrão falhava até o <code>SELECT</code> ser concedido à parte.</p></div>
       <div class="find"><span class="no arq">achado 19 · metodologia</span><h3><code>DBA_PROXIES</code> grava <code>CLIENT</code> e <code>PROXY</code> ao contrário do nome</h3><p>Uma consulta com a intuição errada sempre volta vazia, mesmo com o proxy funcionando.</p></div>
+      <div class="find"><span class="no">achado 31 · bug</span><h3>Token vencido valia por mais 5 horas</h3><p>A coluna sem fuso era comparada com a hora do fuso da sessão. Agora tudo é UTC.</p></div>
+      <div class="find"><span class="no">achado 34 · bug</span><h3>A Infra fugia do filtro criando um job</h3><p>O job roda sem o nome de quem entrou pelo proxy. Agora job nenhum lê linha de negócio.</p></div>
+      <div class="find"><span class="no">achado 35 · bug</span><h3>Computador de confiança vencido nunca era apagado</h3><p>O job de limpeza é anterior à tabela. Ele não valia mais nada, mas ficava guardado para sempre.</p></div>
+      <div class="find"><span class="no">achado 36 · bug</span><h3>Fim de linha do Windows quebrava o script de rede</h3><p>Num clone feito no Windows, o texto ia para o bash do contêiner com CR no fim de cada linha. O <code>.gitattributes</code> agora fixa LF, e o script tira o CR.</p></div>
+      <div class="find"><span class="no">achado 37 · bug</span><h3>Um teste gravava quando a proteção falhava</h3><p>O UPDATE do teste do VPD não tinha WHERE nem ROLLBACK: ao conferir o teste com o filtro desligado de propósito, ele trocou o nome de pessoas de teste. Agora ele mexe em uma linha e desfaz.</p></div>
     </div>
   </section>
 
@@ -851,18 +938,20 @@ flowchart LR
 <pre class="tree">regras-banco-usp/
 ├─ README.md                      <em>visão geral, roadmap, dívidas técnicas</em>
 └─ infra/
-   ├─ docker-compose.yml          <em>Oracle + Vault na rede kawashi-net</em>
+   ├─ docker-compose.yml          <em>os cinco containers na rede kawashi-net</em>
    ├─ .env.example                <em>6 variáveis (o .env real fica fora do git)</em>
-   ├─ oracle-init/                <em>11 scripts SQL, rodam 1x no primeiro boot</em>
+   ├─ oracle-init/                <em>20 scripts SQL, rodam 1x no primeiro boot</em>
    ├─ oracle-network-config/      <em>blocos do sqlnet.ora e do listener.ora, aplicados por apply-network-hardening.ps1</em>
-   ├─ scripts/                    <em>12 scripts PowerShell</em>
-   ├─ docs/                       <em>5 documentos</em>
+   ├─ scripts/                    <em>15 scripts PowerShell</em>
+   ├─ docs/                       <em>8 documentos</em>
    │  ├─ arquitetura.md           <em>diagramas e o porquê de cada peça</em>
-   │  ├─ bugs-primeiro-teste.md   <em>os 31 achados, com sintoma, causa e correção</em>
+   │  ├─ bugs-primeiro-teste.md   <em>os 37 achados, com sintoma, causa e correção</em>
    │  ├─ criar-novo-usuario.md    <em>guia de quem dá o acesso</em>
    │  ├─ onboarding-novo-membro.md <em>guia de quem recebe o acesso</em>
-   │  └─ hardening-rede.md        <em>conexão cifrada e listener travado: o que muda e como se prova</em>
-   └─ tests/                      <em>43 arquivos de teste, 375 casos</em>
+   │  ├─ hardening-rede.md        <em>conexão cifrada e listener travado: o que muda e como se prova</em>
+   │  ├─ backup-oracle.md        <em>volumes, cópia do banco e como restaurar</em>
+   │  └─ pesquisa-protecoes-avancadas.md <em>VPD, enclaves, marca d'água, cifra homomórfica</em>
+   └─ tests/                      <em>50 arquivos de teste, 433 casos</em>
       ├─ Run-AllTests.ps1
       ├─ lib/TestHelpers.ps1
       ├─ unitarios/  caixa-branca/  caixa-preta/  outros/</pre>
@@ -877,7 +966,7 @@ flowchart LR
     <span class="section-tag">Onde estamos</span>
     <h2>Roadmap, dívidas e decisões em aberto</h2>
     <p class="desc">
-      Das 24 frentes do roadmap, 1 está pronta, 5 estão parciais e 18 ainda não começaram.
+      A situação de cada frente do roadmap. O detalhe está no <code>README.md</code>.
     </p>
     <div class="key">
       <span class="chip ok">pronto</span>
@@ -887,18 +976,18 @@ flowchart LR
 
     <div class="road">
       <div class="road-row"><h3>Banco de dados<small>O Bunker</small></h3><div class="chips">
-        <span class="chip part">6 bases (isolamento lógico)</span><span class="chip part">Segmentação por serviço</span>
-        <span class="chip">TDE</span><span class="chip">Data Redaction</span><span class="chip">VPD</span><span class="chip">Confidential Computing</span></div></div>
+        <span class="chip part">6 bases (isolamento lógico)</span><span class="chip ok">TDE</span><span class="chip ok">Volumes de dados</span>
+        <span class="chip ok">Conexão cifrada</span><span class="chip ok">Máscara (na API)</span><span class="chip part">VPD (Infra)</span><span class="chip">Confidential Computing</span></div></div>
       <div class="road-row"><h3>Identidade e acesso<small>As Chaves</small></h3><div class="chips">
-        <span class="chip ok">RBAC</span><span class="chip part">Vault (secret management)</span>
-        <span class="chip">Credenciais dinâmicas</span><span class="chip">Zero Trust e MFA</span></div></div>
+        <span class="chip ok">RBAC</span><span class="chip ok">Login com passkey ou senha + 2FA</span><span class="chip ok">Autorização multiempresa</span><span class="chip ok">Cadastro e desligamento de contas</span><span class="chip part">Vault (secret management)</span>
+        <span class="chip">Credenciais dinâmicas</span><span class="chip">MFA para as contas do banco</span></div></div>
       <div class="road-row"><h3>Processo e governança<small>O Gatekeeper</small></h3><div class="chips">
-        <span class="chip">Main protection</span><span class="chip">SQL linter no CI/CD</span><span class="chip">Deploy automatizado</span></div></div>
+        <span class="chip">Main protection</span><span class="chip part">CI (segredos e sintaxe)</span><span class="chip">SQL linter no CI/CD</span><span class="chip">Deploy automatizado</span></div></div>
       <div class="road-row"><h3>Monitoramento<small>O SIEM</small></h3><div class="chips">
-        <span class="chip part">Audit de DDL</span><span class="chip part">UBA</span>
+        <span class="chip ok">Log encadeado por hash</span><span class="chip part">Âncora no Vault</span><span class="chip part">Audit de DDL</span><span class="chip part">UBA</span>
         <span class="chip">Honeytables</span><span class="chip">SQL watermarking</span><span class="chip">WORM logs</span></div></div>
       <div class="road-row"><h3>Resposta e resiliência<small>O Escudo Ativo</small></h3><div class="chips">
-        <span class="chip">Database firewall</span><span class="chip">Rate limiting</span><span class="chip">SOAR</span><span class="chip">Kill switch</span><span class="chip">Backup health check</span></div></div>
+        <span class="chip">Database firewall</span><span class="chip part">Rate limiting</span><span class="chip">SOAR</span><span class="chip">Kill switch</span><span class="chip">Backup health check</span></div></div>
       <div class="road-row"><h3>Avançado<small>The Future</small></h3><div class="chips">
         <span class="chip">Criptografia homomórfica</span></div></div>
     </div>
@@ -907,7 +996,7 @@ flowchart LR
     <div class="cards">
       <div class="card flat"><ul>
         <li><strong>Lista de IPs em fail-open.</strong> Só registra. Antes de bloquear, cadastrar o IP de todo mundo, inclusive o do engenheiro.</li>
-        <li><strong>Sem volume de dados.</strong> O banco inteiro mora dentro do container: <code>docker compose down</code> ou recriar o container (o que acontece ao mudar porta ou imagem) apaga os dados, a trilha de auditoria e a chave do TDE. <code>stop</code>/<code>start</code> preservam.</li>
+        <li><strong>Backup só manual.</strong> Os dados estão em volumes, e a cópia fica na mesma máquina. <code>docker compose down -v</code> apaga tudo, inclusive a trilha de auditoria e a chave do TDE.</li>
       </ul></div>
       <div class="card flat"><ul>
         <li><strong>Vault em modo dev.</strong> Memória, sem persistência. <code>mlock</code> desligado por limitação do Docker Desktop.</li>
@@ -921,15 +1010,13 @@ flowchart LR
 
     <h3>Decisões em aberto depois da separação</h3>
     <div class="cards">
-      <div class="card flat"><h3>Como aplicar o repositório de tabelas</h3><ul><li>As regras sobem primeiro, as tabelas depois.</li><li>Script depois do bootstrap ou submódulo. Precisa de teste ao vivo.</li></ul></div>
-      <div class="card flat"><h3>Onde mora "serviço lê todo o padrão"</h3><ul><li>Hoje é um <code>GRANT SELECT</code> em loop que roda uma vez, no 1º boot.</li><li>Não alcança tabelas padrão criadas depois.</li></ul></div>
+      <div class="card flat"><h3>Decidido: como as tabelas chegam aqui</h3><ul><li>As regras sobem primeiro. A API cria as tabelas de cadastro na primeira subida (Flyway).</li><li>No fim, ela chama duas procedures daqui, que ligam a chave <code>USUARIO → PESSOA</code> e o VPD.</li></ul></div>
       <div class="card flat"><h3>Conta de API em Produção</h3><ul><li>A conta de API já existe por ambiente, mas Produção ficou de fora, como as pessoas.</li><li>Falta decidir se a API em produção abre uma exceção à regra "ninguém entra em Produção por proxy".</li></ul></div>
     </div>
   </section>
 
   <footer class="footer">
-    Conferido em 27/10/2026 contra o repositório <code>regras-banco-usp</code>, já com a conta de API
-    incluída. Os números de teste vêm de uma execução completa do <code>Run-AllTests.ps1</code>
+    Conferido em 29/12/2026 contra o repositório <code>regras-banco-usp</code>. Os números de teste vêm de uma execução completa do <code>Run-AllTests.ps1</code>
     nesse estado.
   </footer>
 </div>

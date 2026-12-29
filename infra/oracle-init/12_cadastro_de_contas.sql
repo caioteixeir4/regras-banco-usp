@@ -135,7 +135,7 @@ END;
 --   3. revoga todas as roles, privilegios de sistema e permissoes em objetos;
 --   4. derruba as sessoes abertas, inclusive as abertas POR PROXY: nelas o Oracle
 --      mostra o nome do ambiente, nao o da pessoa, entao a sessao e achada pela
---      auditoria de logon (UNIFIED_AUDIT_TRAIL.DBPROXY_USERNAME + SESSIONID = AUDSID);
+--      auditoria de logon (UNIFIED_AUDIT_TRAIL.DBPROXY_USERNAME; o numero de sessao dela nao e o AUDSID);
 --   5. grava no cadastro quando, quem e por que.
 -- So vale para conta de PESSOA (perfil KAWASHI_SECURE_PROFILE). Conta de API,
 -- administrador, quem tem DBA e a propria conta de quem chama sao recusados.

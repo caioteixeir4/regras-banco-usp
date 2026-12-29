@@ -60,7 +60,8 @@ ficam no `tabelas-api-banco-usp`, que roda sobre as regras daqui, e o site no `b
   [`11_schema_log.sql`](infra/oracle-init/11_schema_log.sql). Elas ficam aqui, e não no repositório
   da API, para a API não ser dona delas: quem é dono de uma tabela consegue apagar as linhas.
 - **O que fica no `tabelas-api-banco-usp`:** as tabelas de cadastro (`EMPRESA`, `FILIAL`, `PESSOA`,
-  `CONTATO`, `ENDERECO`), as futuras tabelas de login e a API do banco.
+  `CONTATO`, `ENDERECO`) e a API do banco. As tabelas do login, da autorização e da sessão ficam aqui
+  (`13` a `20`), pelo mesmo motivo das de log.
 - **Nada foi descartado.** A tag git `dominio-completo-pre-separacao` (commit `cadb773`) guarda o
   repositório exatamente como estava antes da separação, com os dois SQL de domínio e as docs
   completas.
@@ -81,7 +82,7 @@ diagramas carregam o Mermaid pela internet.
 ## ▶️ Como subir o ambiente (primeira vez)
 
 1. Copie `infra/.env.example` para `infra/.env` e preencha com valores reais (senhas fortes,
-   sem `$` nem `#` — ver comentários do próprio arquivo).
+   sem `$` nem `#`: o Docker Compose e o SQL*Plus dão outro sentido a eles).
 2. `docker compose up` dentro de `infra/` — aguarde o container `kawashi-oracle` ficar
    `healthy` (`docker ps`), pode levar alguns minutos no primeiro boot.
 3. Rode `infra/scripts/verify-environment.ps1` — confere se sobrou algum objeto `KAWASHI_*`
@@ -108,7 +109,7 @@ em [`infra/docs/bugs-primeiro-teste.md`](infra/docs/bugs-primeiro-teste.md).
 
 ### Banco de dados e hardening (bootstrap automático)
 Tudo abaixo roda sozinho na primeira inicialização do container Oracle, via os scripts
-numerados em [`infra/oracle-init/`](infra/oracle-init/) (`01` a `13` — os comentários de cada
+numerados em [`infra/oracle-init/`](infra/oracle-init/) (`01` a `20` — os comentários de cada
 arquivo explicam o "porquê" de cada peça, não só o "o quê"):
 
 - Tablespaces separadas para dados de negócio, logs de auditoria e cada ambiente de ciclo
@@ -203,7 +204,9 @@ arquivo explicam o "porquê" de cada peça, não só o "o quê"):
 - **VPD: a equipe de Infra não vê linha de negócio** — `19`: o Oracle acrescenta sozinho um filtro a
   toda consulta nas tabelas de negócio (`EMPRESA`, `FILIAL`, `PESSOA`, `CONTATO`, `ENDERECO`). Quem entra
   por proxy com uma conta de perfil Infra ou EstagiarioInfra (o perfil vem do cadastro de contas) não
-  lê, não altera, não insere e não apaga nenhuma linha; a API e o time de Desenvolvimento não mudam. A
+  lê, não altera, não insere e não apaga nenhuma linha, nem por meio de um job; a API e o time de
+  Desenvolvimento não mudam. Não cobre `TRUNCATE`, `DROP` nem `CREATE TRIGGER`, que são DDL e ficam na
+  auditoria. A
   política é posta por `SYS.KAWASHI_LIGAR_VPD`, também chamada pelo `afterMigrate` da API. Testado em
   [`Test-VpdInfra.ps1`](infra/tests/caixa-preta/Test-VpdInfra.ps1) (com pessoas de Infra e de
   Desenvolvimento entrando de verdade).
@@ -475,11 +478,12 @@ aparecem marcados como `[x]`/`[~]` aqui, sem repetir a explicação.
   do `create-team-member.ps1` pra contas de API por ambiente já existe
   ([`create-api-account.ps1`](infra/scripts/create-api-account.ps1)); o que continua em aberto é
   Produção: a conta de API fica de fora dela, como as pessoas, até essa decisão ser tomada.
-- Ainda não decidido: **como o repositório de tabelas é aplicado sobre este** (ordem — regras
-  sobem primeiro, tabelas depois; script de aplicação pós-bootstrap ou submódulo) e **onde mora
-  a regra "serviço lê todas as tabelas padrão"** (`GRANT SELECT` em loop, hoje no `11`, que só
-  roda no primeiro boot e não alcança tabelas padrão criadas depois). Ver nota no `11` e
-  `arquitetura.md`, seção 2.2.
+- Decidido: **como o repositório de tabelas é aplicado sobre este**. As regras sobem primeiro; a API cria
+  as tabelas de cadastro na primeira subida (Flyway) e, no fim, chama `KAWASHI_LIGAR_LOGIN_PESSOA` e
+  `KAWASHI_LIGAR_VPD`. Ver `arquitetura.md`, seção 1.1.
+- Alguns scripts e testes passam o token do Vault em `docker exec -e VAULT_TOKEN=valor`: quem lista os
+  processos desta máquina consegue vê-lo enquanto o comando roda. Os mais novos passam só o nome da
+  variável.
 
 ## 👤 Gestão de Usuários
 
