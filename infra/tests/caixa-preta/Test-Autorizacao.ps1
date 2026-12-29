@@ -71,6 +71,16 @@ try {
     $gatilhos = Invoke-Sys "SELECT 'G=' || COUNT(*) FROM dba_triggers WHERE owner LIKE 'KAWASHI\_ENV\_%' ESCAPE '\' AND status = 'ENABLED' AND trigger_name IN ('ADMIN_PLATAFORMA_LOG_TRG','PERFIL_TRG','PERFIL_PERMISSAO_TRG','USUARIO_EMPRESA_TRG','USUARIO_EMPRESA_ADMIN_TRG','LOG_PERMISSAO_CADEIA_TRG');"
     $results += New-TestResult -Name "Os 6 ambientes tem as 5 tabelas da autorizacao no _LOGIN e o LOG_PERMISSAO no _LOG (36), com os 6 gatilhos ligados em cada um (36)" -Passed (($tabelas -match 'T=36') -and ($gatilhos -match 'G=36')) -Details "$tabelas $gatilhos"
 
+    # --- a lista de permissoes: uma por dado das pessoas e uma por tipo ----------------------------
+    $lista = 'CONTATO_REVELAR,DOCUMENTO_REVELAR,EMPRESA_ALTERAR,EMPRESA_LER,FILIAL_GERENCIAR,FILIAL_LER,PERFIL_GERENCIAR,PESSOA_CONTATO_LER,PESSOA_DOCUMENTO_LER,PESSOA_ENDERECO_LER,PESSOA_FUNCAO_LER,PESSOA_GERENCIAR,PESSOA_LER,TIPO_CLIENTE,TIPO_COLABORADOR,TIPO_FORNECEDOR,TIPO_SOCIO,USUARIO_GERENCIAR'
+    $porAmbiente = foreach ($a in 'TESTE_DEV', 'TESTE_INFRA', 'DEV', 'INFRA', 'HOMOLOG', 'PROD') {
+        "SELECT 'C=' || LISTAGG(CODIGO, ',') WITHIN GROUP (ORDER BY CODIGO) || '|' || LISTAGG(CASE WHEN EXCLUSIVA_ADMIN THEN CODIGO END, ',') WITHIN GROUP (ORDER BY CODIGO) FROM KAWASHI_ENV_${a}_LOGIN.PERMISSAO;"
+    }
+    $listas = (Invoke-Sys "SET LINESIZE 1000`n$($porAmbiente -join "`n")") -split "`n" | Where-Object { $_ -match '^C=' } | ForEach-Object { $_.Trim() }
+    $certas = @($listas | Where-Object { $_ -eq "C=$lista|PERFIL_GERENCIAR,USUARIO_GERENCIAR" }).Count
+    $results += New-TestResult -Name "Os 6 ambientes tem as mesmas 18 permissoes (uma por dado e uma por tipo de pessoa), e so as 2 de usuarios e cargos sao exclusivas do ADMINISTRADOR" -Passed ($certas -eq 6) -Detail "ambientes certos: $certas de 6"
+
+
     # --- dados de teste, gravados como a API -----------------------------------------------
     $preparo = Invoke-Como $api @"
 INSERT INTO $L.USUARIO (PESSOA_ID, EMAIL_CIFRADO, EMAIL_INDICE, HANDLE) VALUES (-11, 'v1:' || RPAD('x', 60, 'x'), LOWER(RAWTOHEX(STANDARD_HASH('$marca-1', 'SHA256'))), SUBSTR(LOWER(RAWTOHEX(STANDARD_HASH('$marca-h1', 'SHA256'))), 1, 43));

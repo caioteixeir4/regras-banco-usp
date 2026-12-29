@@ -183,7 +183,8 @@ arquivo explicam o "porquê" de cada peça, não só o "o quê"):
   pelo menos um administrador ativo, perfil do vínculo da mesma empresa, permissões exclusivas só no
   administrador, o administrador não se edita, quem fez cada mudança fica registrado, e cada troca de
   cargo vai sozinha para o log (a API nem tem `INSERT` nele, e não tem `DELETE` em nada). Perfil, permissão
-  de perfil e vínculo não se apagam, nem pelo DBA (ORA-20116): tirar é desativar. O papel de
+  de perfil e vínculo não se apagam, nem pelo DBA (ORA-20116): tirar é desativar. São 18 permissões, com uma
+  por dado das pessoas e uma por tipo de pessoa, para o administrador da empresa escolher o que cada cargo vê. O papel de
   administrador da plataforma só se concede por
   [`infra/scripts/conceder-admin-plataforma.ps1`](infra/scripts/conceder-admin-plataforma.ps1).
   Testado em [`Test-Autorizacao.ps1`](infra/tests/caixa-preta/Test-Autorizacao.ps1).

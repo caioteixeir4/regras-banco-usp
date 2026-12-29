@@ -525,6 +525,12 @@ e em quais empresas, e o `LOG_PERMISSAO` ao schema de log. A API recebe:
 | `PERMISSAO`, `ADMIN_PLATAFORMA` | **só ler**: ninguém cria permissão nem se promove a administrador da plataforma pela API |
 | `LOG_PERMISSAO` | **só ler**: quem grava são os gatilhos do `_LOGIN` |
 
+São 18 permissões. Além das ações (ver, gerenciar), há uma por **dado** das pessoas (documento, contatos,
+endereços, cargo e participação) e uma por **tipo** de pessoa: é com elas que o administrador da empresa escolhe o
+que cada cargo vê. Quem esconde o dado é a API ([`api-e-regras.md`](https://github.com/caioteixeir4/tabelas-api-banco-usp/blob/main/docs/api-e-regras.md#o-que-cada-cargo-vê-das-pessoas)).
+Permissão nova num banco em uso pode **herdar**: no momento em que nasce, vai para os perfis que já viam aquele
+dado. Isso acontece uma vez só; rodar o script de novo não devolve o que o administrador tirou.
+
 As regras de cargo ficam no **banco**, para valerem mesmo para quem contorna a API. Apagar é recusado até para
 o DBA (ORA-20116): tirar um cargo ou uma permissão é desativar a linha, e isso vai para o `LOG_PERMISSAO`:
 

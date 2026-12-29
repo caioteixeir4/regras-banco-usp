@@ -11,7 +11,9 @@ ALTER SESSION SET CONTAINER = FREEPDB1;
 --                      Concedido so por script (infra/scripts/conceder-admin-plataforma.ps1); a API
 --                      so le. NAO da acesso aos dados das empresas.
 --   PERMISSAO          a lista fixa de acoes que a API protege. EXCLUSIVA_ADMIN: so o perfil
---                      ADMINISTRADOR pode ter (dar cargo, gerenciar usuarios).
+--                      ADMINISTRADOR pode ter (dar cargo, gerenciar usuarios). Cada dado das pessoas
+--                      (documento, contatos, enderecos, cargo e participacao) e cada tipo de pessoa tem a
+--                      sua: o administrador da empresa escolhe o que cada cargo ve.
 --   PERFIL             os cargos DE CADA EMPRESA. O ADMINISTRADOR (FIXO) tem todas as permissoes,
 --                      implicitamente: o banco recusa gravar ou tirar permissao dele, e recusa
 --                      apaga-lo, desativa-lo ou renomea-lo.
@@ -136,6 +138,7 @@ DECLARE
         v_log    VARCHAR2(60) := v_env || '_LOG';
         v_app    VARCHAR2(60) := v_env || '_APP';
         v_agora  VARCHAR2(40) := 'SYS_EXTRACT_UTC(SYSTIMESTAMP)';
+        v_total  NUMBER;
         -- O que entra no hash de cada linha do LOG_PERMISSAO. Igual no trigger e na view.
         v_conteudo VARCHAR2(800) :=
             q'[NVL(#P#HASH_ANTERIOR, '-') || '|' || #P#ORDEM || '|' || #P#EVENTO || '|' || #P#EMPRESA_ID || '|' || #P#USUARIO_ID || '|' || #P#PERFIL_ANTERIOR || '|' || #P#PERFIL_NOVO || '|' || #P#PERMISSAO || '|' || #P#FEITO_POR || '|' || TO_CHAR(#P#DATA_HORA, 'YYYY-MM-DD"T"HH24:MI:SS.FF6')]';
@@ -177,18 +180,48 @@ DECLARE
                 CONSTRAINT CK_PERMISSAO_CODIGO CHECK (REGEXP_LIKE(CODIGO, ''^[A-Z_]{3,60}$'')))');
         END IF;
         -- A lista nasce com o codigo da API: permissao nova e uma linha nova aqui.
-        FOR p IN (SELECT 'EMPRESA_LER' c, 'Ver os dados da empresa' d, 0 x FROM dual
-                  UNION ALL SELECT 'EMPRESA_ALTERAR', 'Alterar os dados da propria empresa', 0 FROM dual
-                  UNION ALL SELECT 'FILIAL_LER', 'Ver filiais, e os contatos e enderecos delas', 0 FROM dual
-                  UNION ALL SELECT 'FILIAL_GERENCIAR', 'Criar, alterar, inativar e excluir filiais, e os contatos e enderecos delas', 0 FROM dual
-                  UNION ALL SELECT 'PESSOA_LER', 'Ver pessoas (documento, e-mail e telefone mascarados), e os contatos e enderecos delas', 0 FROM dual
-                  UNION ALL SELECT 'PESSOA_GERENCIAR', 'Criar, alterar, inativar e excluir pessoas, e os contatos e enderecos delas', 0 FROM dual
-                  UNION ALL SELECT 'DADO_PESSOAL_REVELAR', 'Ver o CPF/CNPJ, e-mail e telefone inteiros (fica no LOG_ACESSO)', 0 FROM dual
-                  UNION ALL SELECT 'USUARIO_GERENCIAR', 'Criar usuarios, emitir convites, desativar e reativar o acesso a empresa', 1 FROM dual
-                  UNION ALL SELECT 'PERFIL_GERENCIAR', 'Dar e trocar o cargo dos usuarios, criar e editar perfis', 1 FROM dual) LOOP
+        -- PESSOA_LER da so o nome, o tipo, a natureza e a situacao. Cada dado a mais, e cada TIPO de
+        -- pessoa, tem a sua permissao: o administrador da empresa escolhe, cargo por cargo, quem ve o que.
+        -- Coluna "h" (herda): banco que ja estava em uso quando a permissao foi criada. Quem ja via aquele
+        -- dado continua vendo: os perfis que tem uma destas permissoes ganham a nova, UMA vez, no momento
+        -- em que ela nasce. Rodar este script de novo nao devolve o que o administrador tirou depois.
+        --
+        -- "Revelar" era uma permissao so (DADO_PESSOAL_REVELAR). Virou duas: a linha antiga passa a ser a do
+        -- documento (os perfis que a tinham continuam com ela) e a dos contatos nasce herdando dela.
+        executar('UPDATE ' || v_login || '.PERMISSAO SET CODIGO = ''DOCUMENTO_REVELAR'' WHERE CODIGO = ''DADO_PESSOAL_REVELAR''');
+        FOR p IN (SELECT 'EMPRESA_LER' c, 'Ver os dados da empresa' d, 0 x, CAST(NULL AS VARCHAR2(100)) h FROM dual
+                  UNION ALL SELECT 'EMPRESA_ALTERAR', 'Alterar os dados da propria empresa', 0, NULL FROM dual
+                  UNION ALL SELECT 'FILIAL_LER', 'Ver filiais, e os contatos e enderecos delas', 0, NULL FROM dual
+                  UNION ALL SELECT 'FILIAL_GERENCIAR', 'Criar, alterar, inativar e excluir filiais, e os contatos e enderecos delas', 0, NULL FROM dual
+                  UNION ALL SELECT 'PESSOA_LER', 'Ver pessoas: so o nome, o tipo e a situacao, dos tipos liberados', 0, NULL FROM dual
+                  UNION ALL SELECT 'PESSOA_GERENCIAR', 'Criar, alterar, inativar e excluir pessoas dos tipos liberados', 0, NULL FROM dual
+                  UNION ALL SELECT 'DOCUMENTO_REVELAR', 'Ver o CPF/CNPJ inteiro das pessoas (fica no LOG_ACESSO)', 0, NULL FROM dual
+                  UNION ALL SELECT 'CONTATO_REVELAR', 'Ver o e-mail e o telefone inteiros (fica no LOG_ACESSO)', 0, '''DOCUMENTO_REVELAR''' FROM dual
+                  UNION ALL SELECT 'PESSOA_DOCUMENTO_LER', 'Ver o CPF/CNPJ das pessoas, mascarado', 0, '''PESSOA_LER'', ''PESSOA_GERENCIAR''' FROM dual
+                  UNION ALL SELECT 'PESSOA_CONTATO_LER', 'Ver os contatos das pessoas, mascarados', 0, '''PESSOA_LER'', ''PESSOA_GERENCIAR''' FROM dual
+                  UNION ALL SELECT 'PESSOA_ENDERECO_LER', 'Ver os enderecos das pessoas', 0, '''PESSOA_LER'', ''PESSOA_GERENCIAR''' FROM dual
+                  UNION ALL SELECT 'PESSOA_FUNCAO_LER', 'Ver o cargo do colaborador e a participacao do socio', 0, '''PESSOA_LER'', ''PESSOA_GERENCIAR''' FROM dual
+                  UNION ALL SELECT 'TIPO_CLIENTE', 'Alcancar as pessoas do tipo CLIENTE', 0, '''PESSOA_LER'', ''PESSOA_GERENCIAR''' FROM dual
+                  UNION ALL SELECT 'TIPO_COLABORADOR', 'Alcancar as pessoas do tipo COLABORADOR', 0, '''PESSOA_LER'', ''PESSOA_GERENCIAR''' FROM dual
+                  UNION ALL SELECT 'TIPO_SOCIO', 'Alcancar as pessoas do tipo SOCIO', 0, '''PESSOA_LER'', ''PESSOA_GERENCIAR''' FROM dual
+                  UNION ALL SELECT 'TIPO_FORNECEDOR', 'Alcancar as pessoas do tipo FORNECEDOR', 0, '''PESSOA_LER'', ''PESSOA_GERENCIAR''' FROM dual
+                  UNION ALL SELECT 'USUARIO_GERENCIAR', 'Criar usuarios, emitir convites, desativar e reativar o acesso a empresa', 1, NULL FROM dual
+                  UNION ALL SELECT 'PERFIL_GERENCIAR', 'Dar e trocar o cargo dos usuarios, criar e editar perfis', 1, NULL FROM dual) LOOP
+            EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM ' || v_login || '.PERMISSAO WHERE CODIGO = :c' INTO v_total USING p.c;
             executar('MERGE INTO ' || v_login || '.PERMISSAO t USING (SELECT ''' || p.c || ''' c FROM dual) n ON (t.CODIGO = n.c)
+                      WHEN MATCHED THEN UPDATE SET DESCRICAO = ''' || p.d || ''' WHERE DESCRICAO <> ''' || p.d || '''
                       WHEN NOT MATCHED THEN INSERT (CODIGO, DESCRICAO, EXCLUSIVA_ADMIN) VALUES (''' || p.c || ''', ''' || p.d || ''', '
                       || CASE p.x WHEN 1 THEN 'TRUE' ELSE 'FALSE' END || ')');
+            -- Na mesma transacao do MERGE: ou a permissao nasce ja com os herdeiros, ou nao nasce. O
+            -- gatilho da PERFIL_PERMISSAO poe cada uma no LOG_PERMISSAO, com a conta de quem rodou.
+            IF v_total = 0 AND p.h IS NOT NULL AND existe_tabela(v_login, 'PERFIL_PERMISSAO') THEN
+                executar('INSERT INTO ' || v_login || '.PERFIL_PERMISSAO (PERFIL_ID, PERMISSAO_ID, ATUALIZADO_POR)
+                          SELECT pf.ID, nova.ID, ''SCRIPT:HERANCA''
+                            FROM ' || v_login || '.PERFIL pf CROSS JOIN ' || v_login || '.PERMISSAO nova
+                           WHERE nova.CODIGO = ''' || p.c || ''' AND NOT pf.FIXO
+                             AND EXISTS (SELECT 1 FROM ' || v_login || '.PERFIL_PERMISSAO pp JOIN ' || v_login || '.PERMISSAO pm ON pm.ID = pp.PERMISSAO_ID
+                                          WHERE pp.PERFIL_ID = pf.ID AND pp.ATIVO AND pm.CODIGO IN (' || p.h || '))');
+            END IF;
         END LOOP;
 
         IF NOT existe_tabela(v_login, 'PERFIL') THEN

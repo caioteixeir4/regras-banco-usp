@@ -47,7 +47,7 @@ Cada `Test-*.ps1` é independente: cria seus próprios dados descartáveis (usu�
 | `caixa-preta/` | Comportamento observável de fora, sem olhar para nenhum catálogo interno: novos usuários, conexões (corretas/erradas/duplicadas), e permissões de CRUD/isolamento. | Só a resposta do login/proxy/DML (aceito, `ORA-01017`, `ORA-28000`, `ORA-01031`/`ORA-41900`, `ORA-00942`, `ORA-01920`...). |
 | `outros/` | Integração: a automação de onboarding (`create-team-member.ps1`) e a conta de aplicação (Spring) de ponta a ponta, nos dois sistemas que tocam (Oracle + Vault). | Estado combinado em Oracle **e** Vault, mais comportamento de conexão/CRUD. |
 
-Arquivos de teste atuais, por categoria (50 arquivos, 434 casos na última execução completa, 29/12/2026). O
+Arquivos de teste atuais, por categoria (50 arquivos, 435 casos na última execução completa, 29/12/2026). O
 histórico da contagem está nas rodadas abaixo: a remoção dos schemas de serviço tirou 3 arquivos, e
 o schema de log trouxe 1 arquivo com 16 casos.
 
@@ -323,7 +323,7 @@ Itens 31 (complemento), 32 e 33 de `bugs-primeiro-teste.md`.
 
 ### Rodada "autorização multiempresa" (23/11/2026)
 
-- `Test-Autorizacao.ps1` (novo, caixa-preta, 13 casos): entra com a conta de execução da API e com a
+- `Test-Autorizacao.ps1` (novo, caixa-preta, 14 casos): entra com a conta de execução da API e com a
   do DBA e tenta furar cada trava de `14_autorizacao.sql`:
   - a API não apaga nada, não se promove a administrador da plataforma e não grava no `LOG_PERMISSAO`;
   - a API tem de dizer quem fez cada mudança;
@@ -409,7 +409,7 @@ Itens 31 (complemento), 32 e 33 de `bugs-primeiro-teste.md`.
 - `Test-SchemaLogin.ps1`: as permissões exatas incluem o convite de vínculo (ler, criar e, só nas
   colunas da resposta, alterar).
 - `Test-InventarioDeSeguranca.ps1`: passou a esperar `KAWASHI_VPD_NEGOCIO` e `KAWASHI_LIGAR_VPD` em SYS.
-- Total da suíte: **434** casos em **50** arquivos, todos passando.
+- Total da suíte: **435** casos em **50** arquivos, todos passando.
 
 ### Destaques desta rodada (caixa-branca "resiliência" e "consistência")
 
