@@ -128,6 +128,8 @@
     padding: 18px; overflow-x: auto; margin-bottom: 14px;
   }
   .diagram-frame pre.mermaid { margin: 0; }
+  .cores { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 18px 0 0; padding: 0; font-size: 13px; }
+  .cores li { padding: 3px 10px; border: 1px solid; border-radius: 4px; }
   .note { font-size: 0.88rem; color: var(--text-dim); max-width: 74ch; margin: 0 0 20px; }
   .note strong { color: var(--text); }
 
@@ -264,7 +266,7 @@
       <div class="glance-row"><dt>Onde roda</dt><dd>Cinco containers Docker: Oracle Database Free, HashiCorp Vault, e-mail de teste, a API e o site.</dd></div>
       <div class="glance-row"><dt>O que protege</dt><dd>Senha, sessão, auditoria, logon, privilégios mínimos e 6 ambientes separados.</dd></div>
       <div class="glance-row"><dt>Quem entra</dt><dd>Pessoas, por perfil, atuando como o schema do ambiente (proxy). A API entra pelo mesmo caminho, com uma conta de serviço por ambiente.</dd></div>
-      <div class="glance-row"><dt>Como se prova</dt><dd>433 casos de teste em 50 arquivos, todos passando, rodando contra Oracle e Vault reais.</dd></div>
+      <div class="glance-row"><dt>Como se prova</dt><dd>434 casos de teste em 50 arquivos, todos passando, rodando contra Oracle e Vault reais.</dd></div>
       <div class="glance-row"><dt>O que não está aqui</dt><dd>As tabelas de cadastro e a API (<code>tabelas-api-banco-usp</code>) e o site (<code>bff-banco-usp</code>).</dd></div>
     </dl>
 
@@ -273,9 +275,19 @@
       <div class="stat"><b>6</b><span>ambientes</span></div>
       <div class="stat"><b>5</b><span>perfis de acesso</span></div>
       <div class="stat"><b>5</b><span>tabelas de controle</span></div>
-      <div class="stat"><b>433</b><span>casos de teste</span></div>
-      <div class="stat"><b>37</b><span>achados documentados</span></div>
+      <div class="stat"><b>434</b><span>casos de teste</span></div>
+      <div class="stat"><b>38</b><span>achados documentados</span></div>
     </div>
+    <ul class="cores" aria-label="Legenda das cores dos desenhos">
+      <li style="background:#cfe0ff;border-color:#2f5fb3;color:#10254a">pessoa</li>
+      <li style="background:#bfeae4;border-color:#0b7c70;color:#08302b">parte do sistema</li>
+      <li style="background:#ddd0fb;border-color:#6b46b8;color:#28174e">dado guardado</li>
+      <li style="background:#dfe5ec;border-color:#5d6b7c;color:#1d2631">de fora do sistema</li>
+      <li style="background:#fff6c2;border-color:#a88400;color:#332900">pergunta</li>
+      <li style="background:#bdecc9;border-color:#1a7f37;color:#0c2f18">aceito</li>
+      <li style="background:#ffd6a3;border-color:#b35c00;color:#402000">falta um passo</li>
+      <li style="background:#ffc9c2;border-color:#b42318;color:#47120d">recusado</li>
+    </ul>
   </header>
 
   <section id="escopo" class="section">
@@ -290,18 +302,20 @@
       <pre class="mermaid">
 flowchart LR
     subgraph REGRAS["regras-banco-usp (este repositório)"]
-        R1["Hardening, auditoria&lt;br/&gt;e trilha de segurança"]
-        R2["Ambientes, perfis e proxy"]
-        R3["Schemas LOG, LOGIN e SESSAO&lt;br/&gt;a API usa, mas não é dona"]
+        R1["Hardening, auditoria&lt;br/&gt;e trilha de segurança"]:::servico
+        R2["Ambientes, perfis e proxy"]:::servico
+        R3[("Schemas LOG, LOGIN e SESSAO&lt;br/&gt;a API usa, mas não é dona")]:::dado
     end
     subgraph TABELAS["tabelas-api-banco-usp"]
-        T1["Cadastros&lt;br/&gt;EMPRESA, FILIAL, PESSOA, CONTATO, ENDERECO"]
-        T2["Uso do login e da autorização"]
-        T3["API do banco"]
+        T1[("Cadastros&lt;br/&gt;EMPRESA, FILIAL, PESSOA, CONTATO, ENDERECO")]:::dado
+        T2["Uso do login e da autorização"]:::servico
+        T3["API do banco"]:::servico
     end
     T3 -- "registra em" --> R3
     T2 -- "lê e grava, sem apagar" --> R3
     TABELAS -- "roda dentro dos schemas de" --> R2
+    classDef servico fill:#bfeae4,stroke:#0b7c70,color:#08302b
+    classDef dado fill:#ddd0fb,stroke:#6b46b8,color:#28174e
       </pre>
     </div>
 
@@ -309,7 +323,7 @@ flowchart LR
       <div class="card">
         <h3>Fica aqui</h3>
         <ul>
-          <li>As 4 tabelas de controle de segurança</li>
+          <li>As 5 tabelas de controle de segurança</li>
           <li>As tabelas de log da aplicação (<code>LOG_ALTERACAO</code>, <code>LOG_ACESSO</code>), uma cópia por ambiente, para a API não ser dona delas</li>
           <li>As tabelas do login, da autorização e da sessão, com as travas que valem até para o DBA</li>
           <li>Hardening, ambientes, perfis, auditoria, Vault, scripts e testes</li>
@@ -333,8 +347,8 @@ flowchart LR
     </div>
     <p class="note" style="margin-top:14px">
       <strong>Criar uma conta de banco não depende de nenhuma tabela de negócio.</strong> A identidade
-      vive no dicionário do Oracle e a senha no Vault. <code>LOGIN.USUARIO</code>, no outro
-      repositório, é o usuário do site, outro conceito. O desenho completo das tabelas está no
+      vive no dicionário do Oracle e a senha no Vault. <code>LOGIN.USUARIO</code> é
+      o usuário do site, outro conceito. O desenho completo das tabelas está no
       <a href="https://claude.ai/artifact/5P4GEJLTAE8MBKY9Kf1pAR" target="_blank" rel="noopener">Mapa do Banco Kawashi</a>.
     </p>
   </section>
@@ -350,16 +364,16 @@ flowchart LR
     <div class="diagram-frame">
       <pre class="mermaid">
 flowchart TB
-    VOCE["Você e o time&lt;br/&gt;sqlplus, DBeaver, navegador"]
+    VOCE["Você e o time&lt;br/&gt;sqlplus, DBeaver, navegador"]:::pessoa
     subgraph HOST["Sua máquina · Docker Compose"]
-        INIT["infra/oracle-init/*.sql&lt;br/&gt;20 scripts"]
-        SCR["Scripts PowerShell&lt;br/&gt;infra/scripts"]
+        INIT["infra/oracle-init/*.sql&lt;br/&gt;20 scripts"]:::servico
+        SCR["Scripts PowerShell&lt;br/&gt;infra/scripts"]:::servico
         subgraph NET["rede kawashi-net (bridge privada)"]
-            ORA["kawashi-oracle&lt;br/&gt;Oracle Free · 127.0.0.1:1521&lt;br/&gt;banco FREEPDB1"]
-            VLT["kawashi-vault&lt;br/&gt;Vault 1.15.6 · 127.0.0.1:8200&lt;br/&gt;modo dev, em memória"]
-            MAI["kawashi-mailpit&lt;br/&gt;e-mail de teste · 127.0.0.1:8025"]
-            API["kawashi-api&lt;br/&gt;sem porta publicada"]
-            BFF["kawashi-bff&lt;br/&gt;o site · 127.0.0.1:9090"]
+            ORA[("kawashi-oracle&lt;br/&gt;Oracle Free · 127.0.0.1:1521&lt;br/&gt;banco FREEPDB1")]:::dado
+            VLT[("kawashi-vault&lt;br/&gt;Vault 1.15.6 · 127.0.0.1:8200&lt;br/&gt;modo dev, em memória")]:::dado
+            MAI["kawashi-mailpit&lt;br/&gt;e-mail de teste · 127.0.0.1:8025"]:::externo
+            API["kawashi-api&lt;br/&gt;sem porta publicada"]:::servico
+            BFF["kawashi-bff&lt;br/&gt;o site · 127.0.0.1:9090"]:::servico
         end
     end
     VOCE -- "1521 · SQL" --> ORA
@@ -371,6 +385,10 @@ flowchart TB
     INIT -. "montado no container, roda 1x no 1º boot" .-> ORA
     SCR -- "docker exec" --> ORA
     SCR -- "docker exec" --> VLT
+    classDef pessoa fill:#cfe0ff,stroke:#2f5fb3,color:#10254a
+    classDef servico fill:#bfeae4,stroke:#0b7c70,color:#08302b
+    classDef dado fill:#ddd0fb,stroke:#6b46b8,color:#28174e
+    classDef externo fill:#dfe5ec,stroke:#5d6b7c,color:#1d2631
       </pre>
     </div>
 
@@ -392,7 +410,7 @@ flowchart TB
         <dl class="kv">
           <dt>Versão</dt><dd>Fixa. A 1.16+ trava no Docker Desktop do Windows.</dd>
           <dt>Porta</dt><dd><code>127.0.0.1:8200</code> (só esta máquina)</dd>
-          <dt>Modo</dt><dd>Dev: tudo em memória, token raiz vem do <code>.env</code>. Perde tudo a cada recriação.</dd>
+          <dt>Modo</dt><dd>Dev: tudo em memória, token raiz vem do <code>.env</code>. Perde tudo a cada reinício.</dd>
           <dt>Guarda</dt><dd>Senha temporária de cada pessoa nova, senhas das contas da API, cópias das chaves e a âncora do log. Engine <code>kawashi-secrets</code> (KV v2) e login <code>userpass</code>.</dd>
         </dl>
       </div>
@@ -422,7 +440,7 @@ flowchart TB
 
     <div class="callouts">
       <div class="callout"><b>Os SQL rodam uma vez</b>Os scripts de <code>oracle-init</code> só executam no primeiro boot. Mudou um arquivo? Aplique-o à mão no banco que já existe (os mais novos podem rodar de novo sem estragar nada). <code>docker compose down -v</code> apaga o banco.</div>
-      <div class="callout"><b>Vault recriado, Vault vazio</b>Toda vez que o container do Vault é recriado, rode <code>vault-init.ps1</code> de novo.</div>
+      <div class="callout"><b>Vault reiniciado, Vault vazio</b>Toda vez que o container do Vault reinicia, rode <code>vault-init.ps1</code> de novo.</div>
       <div class="callout"><b>Engenheiro nasce com senha expirada</b>Vale já no primeiro boot e toda vez que o banco é recriado. É de propósito, no <code>08_engineer_account.sql</code>. Sem trocar a senha e atualizar o <code>.env</code>, a verificação, o onboarding e a suíte falham com <code>ORA-28001</code>.</div>
     </div>
   </section>
@@ -513,6 +531,7 @@ flowchart TB
         <ul>
           <li>O cargo é do vínculo da pessoa com cada empresa, e precisa ser um perfil daquela empresa</li>
           <li>Empresa nunca fica sem administrador; permissão de dar cargo é exclusiva dele</li>
+          <li>Cargo, permissão e vínculo não se apagam, nem pelo DBA: tirar é desativar, e fica no log</li>
           <li>Toda troca de cargo vai para o <code>LOG_PERMISSAO</code>: quem, de qual, para qual</li>
           <li>Aceite dos termos (LGPD) e convite entre empresas guardam quem, quando e de qual IP, sem poder mudar depois</li>
         </ul>
@@ -535,7 +554,7 @@ flowchart TB
         <tbody>
           <tr><td>01_setup_kawashi</td><td>Tablespaces de dados e de logs do SIEM; roles <code>DEVELOPER</code> e <code>INFRA</code></td></tr>
           <tr><td>02_global_hardening</td><td>Função de senha, perfis de pessoa e de serviço, auditoria nativa, <code>RESOURCE_LIMIT</code></td></tr>
-          <tr><td>03_dynamic_tables</td><td>As 4 tabelas de controle: IPs, ferramentas, log e fallback</td></tr>
+          <tr><td>03_dynamic_tables</td><td>4 das 5 tabelas de controle: IPs, ferramentas, log e fallback</td></tr>
           <tr><td>04_security_procedures</td><td>Procedure que grava no log sem nunca travar quem a chamou</td></tr>
           <tr><td>05_context_triggers</td><td>Triggers de logon, logoff, DDL e escalonamento de privilégio</td></tr>
           <tr><td>06_access_management</td><td>Roles <code>READONLY</code>/<code>READWRITE</code>, endurecimento da conta da API, contas de demonstração trancadas</td></tr>
@@ -579,20 +598,20 @@ flowchart TB
       <pre class="mermaid">
 flowchart LR
     subgraph P["Perfis e conta do engenheiro"]
-        ED["EstagiarioDev"]
-        EI["EstagiarioInfra"]
-        DV["Desenvolvedor"]
-        IF["Infra"]
-        QA["HomologViewer"]
-        EN["Engenheiro · DBA"]
+        ED["EstagiarioDev"]:::pessoa
+        EI["EstagiarioInfra"]:::pessoa
+        DV["Desenvolvedor"]:::pessoa
+        IF["Infra"]:::pessoa
+        QA["HomologViewer"]:::pessoa
+        EN["Engenheiro · DBA"]:::pessoa
     end
     subgraph A["Ambientes KAWASHI_ENV_*"]
-        TD[("TESTE_DEV")]
-        TI[("TESTE_INFRA")]
-        DE[("DEV")]
-        IN[("INFRA")]
-        HO[("HOMOLOG")]
-        PR[("PROD")]
+        TD[("TESTE_DEV")]:::dado
+        TI[("TESTE_INFRA")]:::dado
+        DE[("DEV")]:::dado
+        IN[("INFRA")]:::dado
+        HO[("HOMOLOG")]:::dado
+        PR[("PROD")]:::dado
     end
     ED -- proxy --> TD
     EI -- proxy --> TI
@@ -607,6 +626,8 @@ flowchart LR
     DE -. promoção .-> HO
     IN -. promoção .-> HO
     HO -. "promoção curada" .-> PR
+    classDef pessoa fill:#cfe0ff,stroke:#2f5fb3,color:#10254a
+    classDef dado fill:#ddd0fb,stroke:#6b46b8,color:#28174e
       </pre>
     </div>
     <p class="note">
@@ -653,7 +674,7 @@ flowchart LR
           <tr><td>KAWASHI_SECURITY_LOG</td><td>Trilha de auditoria: logins, logoffs, DDL, concessões, bloqueios</td><td>Os 4 triggers gravam, via procedure</td></tr>
           <tr><td>KAWASHI_SECURITY_LOG_FALLBACK</td><td>Registra a falha quando o log principal não consegue gravar</td><td>A procedure grava, só em caso de falha</td></tr>
           <tr><td>KAWASHI_CONTA</td><td>Cadastro das contas do banco: nome, cargo, perfil, desligamento</td><td>Os scripts de acesso gravam; o VPD e o painel leem</td></tr>
-          <tr><td>_LOGIN (13 tabelas)</td><td>Usuário, passkey, convites, códigos, perfis, permissões, vínculos, termos e parâmetros</td><td>A API lê e grava, sem apagar</td></tr>
+          <tr><td>_LOGIN (13 tabelas)</td><td>Usuário, passkey, convites, códigos, perfis, permissões, vínculos, termos e parâmetros</td><td>A API lê e grava, sem apagar; parâmetros, permissões, termos e administradores da plataforma, só lê</td></tr>
           <tr><td>_SESSAO (4 tabelas)</td><td>O que vence: token, desafio, IP bloqueado, computador de confiança</td><td>A API grava; um job apaga o vencido</td></tr>
           <tr><td>_LOG (5 tabelas)</td><td>Alterações, acessos, segurança, tentativas de login e permissões</td><td>A API só insere; <code>LOG_PERMISSAO</code>, só os gatilhos</td></tr>
         </tbody>
@@ -664,25 +685,27 @@ flowchart LR
     <div class="diagram-frame">
       <pre class="mermaid">
 flowchart LR
-    API["Conta de execução da API&lt;br/&gt;proxy em KAWASHI_ENV_TESTE_DEV_APP"]
+    API["Conta de execução da API&lt;br/&gt;proxy em KAWASHI_ENV_TESTE_DEV_APP"]:::servico
     subgraph ENV["KAWASHI_ENV_TESTE_DEV"]
-        CAD["tabelas de cadastro&lt;br/&gt;criadas pela API"]
+        CAD[("tabelas de cadastro&lt;br/&gt;criadas pela conta de migração")]:::dado
     end
     subgraph LOG["KAWASHI_ENV_TESTE_DEV_LOG · ninguém loga aqui"]
-        ALT["LOG_ALTERACAO&lt;br/&gt;numerada e encadeada por hash"]
-        SEG["LOG_SEGURANCA&lt;br/&gt;encadeada por hash"]
-        PER["LOG_PERMISSAO&lt;br/&gt;encadeada por hash"]
-        ACE["LOG_ACESSO e TENTATIVA_LOGIN&lt;br/&gt;sem hash"]
-        TRG{{"gatilhos do banco"}}
-        CADEIA["LOG_CADEIA&lt;br/&gt;controle interno"]
+        PER[("LOG_PERMISSAO&lt;br/&gt;encadeada por hash")]:::dado
+        SEG[("LOG_SEGURANCA&lt;br/&gt;encadeada por hash")]:::dado
+        ALT[("LOG_ALTERACAO&lt;br/&gt;numerada e encadeada por hash")]:::dado
+        ACE[("LOG_ACESSO e TENTATIVA_LOGIN&lt;br/&gt;sem hash")]:::dado
+        TRG{{"gatilhos do banco"}}:::servico
+        CADEIA[("LOG_CADEIA&lt;br/&gt;controle interno")]:::dado
     end
     API -- "só lê e grava linhas" --> CAD
-    API -- "só INSERT e SELECT" --> ALT
+    TRG -- "cargo e permissão" --> PER
+    TRG -- "senha, 2FA, computador de confiança" --> SEG
     API -- "só INSERT e SELECT" --> SEG
+    API -- "só INSERT e SELECT" --> ALT
     API -- "só INSERT e SELECT" --> ACE
-    TRG -- "cargo, senha, 2FA, sessão" --> PER
-    TRG --> SEG
     API -. "sem privilégio" .-> CADEIA
+    classDef servico fill:#bfeae4,stroke:#0b7c70,color:#08302b
+    classDef dado fill:#ddd0fb,stroke:#6b46b8,color:#28174e
       </pre>
     </div>
     <div class="cards">
@@ -839,16 +862,16 @@ flowchart LR
 
   <section id="testes" class="section">
     <span class="section-tag">Prova</span>
-    <h2>433 casos em 50 arquivos, contra Oracle e Vault reais</h2>
+    <h2>434 casos em 50 arquivos, contra Oracle e Vault reais</h2>
     <p class="desc">
       Nada de mock. Cada teste cria os próprios dados descartáveis e limpa tudo no final, mesmo se falhar
       no meio. Rodar um teste sozinho ou todos dá o mesmo resultado.
     </p>
 
-    <div class="bar" role="img" aria-label="Distribuição dos 433 casos: 6 unitários, 63 caixa-branca, 342 caixa-preta, 22 outros">
+    <div class="bar" role="img" aria-label="Distribuição dos 434 casos: 6 unitários, 63 caixa-branca, 343 caixa-preta, 22 outros">
       <i style="flex:6;background:var(--c4)"></i>
       <i style="flex:63;background:var(--c2)"></i>
-      <i style="flex:342;background:var(--c1)"></i>
+      <i style="flex:343;background:var(--c1)"></i>
       <i style="flex:22;background:var(--c3)"></i>
     </div>
     <div class="legend">
@@ -864,7 +887,7 @@ flowchart LR
       </div>
       <div class="lg">
         <h3><i style="background:var(--c1)"></i>Caixa-preta</h3>
-        <p class="n">34 arquivos · 342 casos</p>
+        <p class="n">34 arquivos · 343 casos</p>
         <p>Olha de fora: quem consegue entrar, onde, e o que pode fazer. Só importa a resposta do login e do SQL.</p>
       </div>
       <div class="lg">
@@ -905,12 +928,12 @@ flowchart LR
 
 # um teste específico
 ./infra/tests/caixa-preta/Test-MatrizAcessoPorPerfil.ps1</pre>
-    <p class="note">Última rodada completa: 29/12/2026, <strong>433 passaram, 0 falharam</strong>.</p>
+    <p class="note">Última rodada completa: 29/12/2026, <strong>434 passaram, 0 falharam</strong>.</p>
   </section>
 
   <section id="achados" class="section">
     <span class="section-tag">Achados</span>
-    <h2>37 itens no log: 25 bugs corrigidos e 12 achados e decisões</h2>
+    <h2>38 itens no log: 25 bugs corrigidos e 13 achados e decisões</h2>
     <p class="desc">
       Quase tudo isso só apareceu rodando de verdade, nunca lendo o código. O registro completo, com
       sintoma, causa e correção, está em <code>infra/docs/bugs-primeiro-teste.md</code>. Estes são nove
@@ -945,13 +968,13 @@ flowchart LR
    ├─ scripts/                    <em>15 scripts PowerShell</em>
    ├─ docs/                       <em>8 documentos</em>
    │  ├─ arquitetura.md           <em>diagramas e o porquê de cada peça</em>
-   │  ├─ bugs-primeiro-teste.md   <em>os 37 achados, com sintoma, causa e correção</em>
+   │  ├─ bugs-primeiro-teste.md   <em>os 38 achados, com sintoma, causa e correção</em>
    │  ├─ criar-novo-usuario.md    <em>guia de quem dá o acesso</em>
    │  ├─ onboarding-novo-membro.md <em>guia de quem recebe o acesso</em>
    │  ├─ hardening-rede.md        <em>conexão cifrada e listener travado: o que muda e como se prova</em>
    │  ├─ backup-oracle.md        <em>volumes, cópia do banco e como restaurar</em>
    │  └─ pesquisa-protecoes-avancadas.md <em>VPD, enclaves, marca d'água, cifra homomórfica</em>
-   └─ tests/                      <em>50 arquivos de teste, 433 casos</em>
+   └─ tests/                      <em>50 arquivos de teste, 434 casos</em>
       ├─ Run-AllTests.ps1
       ├─ lib/TestHelpers.ps1
       ├─ unitarios/  caixa-branca/  caixa-preta/  outros/</pre>
@@ -1042,8 +1065,9 @@ flowchart LR
 </script>
 <script type="module">
   import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.0/dist/mermaid.esm.min.mjs";
-  var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-  mermaid.initialize({ startOnLoad: true, securityLevel: "strict", theme: dark ? "dark" : "default" });
+  // Cores: as mesmas de todos os desenhos do projeto. A regra esta em docs/como-atualizar-diagramas.md, no tabelas-api-banco-usp.
+  var padrao = {"theme": "base", "themeVariables": {"primaryColor": "#eef2f7", "primaryBorderColor": "#5d6b7c", "primaryTextColor": "#10161d", "textColor": "#10161d", "titleColor": "#10161d", "tertiaryColor": "#ffffff", "tertiaryTextColor": "#10161d", "lineColor": "#7d8ca0", "edgeLabelBackground": "#eef2f7", "clusterBkg": "#f6f8fb", "clusterBorder": "#9aa8b8", "actorBkg": "#ffffff", "actorBorder": "#5d6b7c", "actorTextColor": "#10161d", "actorLineColor": "#7d8ca0", "signalColor": "#5d6b7c", "signalTextColor": "#10161d", "sequenceNumberColor": "#ffffff", "noteBkgColor": "#dfe5ec", "noteBorderColor": "#5d6b7c", "noteTextColor": "#10161d"}, "flowchart": {"subGraphTitleMargin": {"top": 4, "bottom": 16}}, "sequence": {"wrap": true, "width": 190, "actorMargin": 30}};
+  mermaid.initialize(Object.assign({ startOnLoad: true, securityLevel: "strict" }, padrao));
 </script>
 </body>
 </html>

@@ -107,13 +107,16 @@ COMMIT;
 }
 finally {
     Write-Host "-> Limpando: convites, perfis, usuarios e conta de teste (os logs ficam, de proposito)..."
-    # O convite nao sai nem pelo DBA: a limpeza desliga o gatilho so pelo tempo de apagar as linhas de teste.
+    # Convite e perfil nao saem nem pelo DBA: a limpeza desliga os gatilhos so pelo tempo de apagar as linhas de teste.
     Invoke-Sys @"
 ALTER TRIGGER $L.CONVITE_VINCULO_TRG DISABLE;
 DELETE FROM $L.CONVITE_VINCULO WHERE EMPRESA_ID = $empresa;
 COMMIT;
 ALTER TRIGGER $L.CONVITE_VINCULO_TRG ENABLE;
+ALTER TRIGGER $L.PERFIL_TRG DISABLE;
 DELETE FROM $L.PERFIL WHERE EMPRESA_ID = $empresa;
+COMMIT;
+ALTER TRIGGER $L.PERFIL_TRG ENABLE;
 DELETE FROM $L.USUARIO WHERE EMAIL_INDICE IN (LOWER(RAWTOHEX(STANDARD_HASH('$marca-adm', 'SHA256'))), LOWER(RAWTOHEX(STANDARD_HASH('$marca-cvd', 'SHA256'))));
 COMMIT;
 "@ | Out-Null

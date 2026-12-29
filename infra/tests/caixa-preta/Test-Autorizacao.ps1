@@ -15,6 +15,7 @@
         nem perde permissao, nao muda de nome e nao e desativado;
       - o perfil do vinculo e da mesma empresa (chave composta);
       - a empresa nunca fica sem administrador ativo;
+      - vinculo, permissao de perfil e perfil nao se apagam, nem pelo DBA;
       - cada troca de cargo vai sozinha para o LOG_PERMISSAO, com de/para e quem; mudanca feita pelo
         DBA fica com o nome do DBA; o log e encadeado (adulteracao aparece na view de quebras);
       - conceder e revogar administrador da plataforma registra quem e vai para o LOG_SEGURANCA.
@@ -129,6 +130,17 @@ COMMIT;
     $logDaConta = Invoke-Sys "SELECT 'S=' || LISTAGG(EVENTO, ',') WITHIN GROUP (ORDER BY ORDEM) FROM ${amb}_LOG.LOG_SEGURANCA WHERE USUARIO_ID = $u1 AND EVENTO LIKE 'CONTA_%';"
     $results += New-TestResult -Name "Desligar a CONTA do unico administrador tambem e recusado, ate para o DBA (ORA-20103); a de quem nao e administrador desliga e religa, e os dois vao sozinhos para o LOG_SEGURANCA" -Passed (($contaDoUnico -match 'ORA-20103') -and ($contaDoUnicoDba -match 'ORA-20103') -and ($contaComum -notmatch 'ORA-') -and ($logDaConta -match 'S=CONTA_DESLIGADA,CONTA_REATIVADA')) -Details "$contaDoUnico`n$contaDoUnicoDba`n$contaComum`n$logDaConta"
 
+    # --- nada se apaga, nem pelo DBA ---------------------------------------------------------------
+    $total = "SELECT 'N=' || (SELECT COUNT(*) FROM $L.USUARIO_EMPRESA WHERE EMPRESA_ID = $empresa) || '/' || (SELECT COUNT(*) FROM $L.PERFIL WHERE EMPRESA_ID = $empresa) || '/' || (SELECT COUNT(*) FROM $L.PERFIL_PERMISSAO WHERE PERFIL_ID = $ope) FROM dual;"
+    $antesDeApagar = Invoke-Sys $total
+    $apagaDba = @(
+        (Invoke-Como $engineerConn "ALTER SESSION SET CONTAINER = FREEPDB1;`nDELETE FROM $L.USUARIO_EMPRESA WHERE USUARIO_ID = $u1 AND EMPRESA_ID = $empresa;`nROLLBACK;"),
+        (Invoke-Como $engineerConn "ALTER SESSION SET CONTAINER = FREEPDB1;`nDELETE FROM $L.PERFIL_PERMISSAO WHERE PERFIL_ID = $ope;`nROLLBACK;"),
+        (Invoke-Como $engineerConn "ALTER SESSION SET CONTAINER = FREEPDB1;`nDELETE FROM $L.PERFIL WHERE ID = $admOutra;`nROLLBACK;"),
+        (Invoke-Sys "DELETE FROM $L.USUARIO_EMPRESA WHERE USUARIO_ID = $u1 AND EMPRESA_ID = $empresa;`nROLLBACK;"))
+    $depoisDeApagar = Invoke-Sys $total
+    $results += New-TestResult -Name "Vinculo, permissao de perfil e perfil nao se apagam, nem pelo DBA nem pelo SYS (ORA-20116): tirar e desativar, que fica no log" -Passed ((@($apagaDba | Where-Object { $_ -notmatch 'ORA-20116' }).Count -eq 0) -and ($antesDeApagar -match 'N=2/2/1') -and ($depoisDeApagar -match 'N=2/2/1')) -Details "$antesDeApagar`n$($apagaDba -join "`n")`n$depoisDeApagar"
+
     # --- o log das trocas -----------------------------------------------------------------------
     $troca = Invoke-Sys "SELECT 'L=' || EVENTO || '|' || PERFIL_ANTERIOR || '|' || PERFIL_NOVO || '|' || FEITO_POR FROM ${amb}_LOG.LOG_PERMISSAO WHERE EMPRESA_ID = $empresa AND USUARIO_ID = $u1 ORDER BY ORDEM;"
     $results += New-TestResult -Name "Cada troca de cargo vai SOZINHA para o LOG_PERMISSAO (gatilho, nao a API): vinculo criado e depois ADMINISTRADOR -> OPERADOR, com quem fez" -Passed (($troca -match "L=VINCULO_CRIADO\|\|ADMINISTRADOR\|USUARIO:1") -and ($troca -match "L=PERFIL_TROCADO\|ADMINISTRADOR\|OPERADOR\|USUARIO:$u2")) -Details $troca
@@ -153,13 +165,20 @@ COMMIT;
 }
 finally {
     Write-Host "-> Limpando: conta de teste e linhas de teste da autorizacao (os logs ficam, de proposito)..."
+    # Perfil, permissao e vinculo nao saem nem pelo SYS: a limpeza desliga os gatilhos so enquanto apaga as linhas de teste.
     Invoke-Sys @"
+ALTER TRIGGER $L.USUARIO_EMPRESA_TRG DISABLE;
+ALTER TRIGGER $L.PERFIL_PERMISSAO_TRG DISABLE;
+ALTER TRIGGER $L.PERFIL_TRG DISABLE;
 DELETE FROM $L.ADMIN_PLATAFORMA WHERE USUARIO_ID IN (SELECT ID FROM $L.USUARIO WHERE EMAIL_INDICE IN (LOWER(RAWTOHEX(STANDARD_HASH('$marca-1', 'SHA256'))), LOWER(RAWTOHEX(STANDARD_HASH('$marca-2', 'SHA256')))));
 DELETE FROM $L.USUARIO_EMPRESA WHERE EMPRESA_ID IN ($empresa, $outra);
 DELETE FROM $L.PERFIL_PERMISSAO WHERE PERFIL_ID IN (SELECT ID FROM $L.PERFIL WHERE EMPRESA_ID IN ($empresa, $outra));
 DELETE FROM $L.PERFIL WHERE EMPRESA_ID IN ($empresa, $outra);
 DELETE FROM $L.USUARIO WHERE EMAIL_INDICE IN (LOWER(RAWTOHEX(STANDARD_HASH('$marca-1', 'SHA256'))), LOWER(RAWTOHEX(STANDARD_HASH('$marca-2', 'SHA256'))));
 COMMIT;
+ALTER TRIGGER $L.USUARIO_EMPRESA_TRG ENABLE;
+ALTER TRIGGER $L.PERFIL_PERMISSAO_TRG ENABLE;
+ALTER TRIGGER $L.PERFIL_TRG ENABLE;
 "@ | Out-Null
     if ($exec) {
         Invoke-Como $engineerConn "ALTER SESSION SET CONTAINER = FREEPDB1;`nDROP USER $exec CASCADE;" | Out-Null

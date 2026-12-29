@@ -921,3 +921,17 @@ depois foi afetada.
 **Correção.** O teste mexe em uma linha só e sempre desfaz. Os outros testes que tentam um `DELETE` proibido
 (`Test-SchemaLogin.ps1`, `Test-Autorizacao.ps1`) ganharam `ROLLBACK` também. A regra que fica: teste de
 proteção tem de ser inofensivo quando a proteção falha.
+
+## 38. (achados da revisão dos diagramas) Teto da sessão, `DELETE` de cargo e a primeira empresa
+
+Desenhar cada fluxo e conferir com o código mostrou três pontas soltas, em 29/12/2026:
+
+- **Trocar de empresa renovava o teto de 8 h da sessão.** O token novo nascia com 8 h inteiras, então um token
+  roubado podia viver trocando de empresa. Agora ele herda o teto do anterior (`Tokens.emitir`), e a ativação
+  do 2FA também. Coberto por `AutorizacaoApiTest` e `SenhaApiTest`.
+- **Um `DELETE` feito por um DBA tirava um cargo sem passar pelas travas nem pelo `LOG_PERMISSAO`.** Os gatilhos
+  só olhavam `INSERT` e `UPDATE`. Agora `PERFIL`, `PERFIL_PERMISSAO` e `USUARIO_EMPRESA` recusam o `DELETE`
+  (ORA-20116), no `14`. Coberto por `Test-Autorizacao.ps1`. Desligar o gatilho ou usar `TRUNCATE` ainda é
+  possível para um DBA, mas é DDL e fica na auditoria do banco.
+- **Num ambiente novo não havia como criar a primeira pessoa.** O `criar-usuario.ps1` exigia uma já cadastrada.
+  Agora `-PrimeiraEmpresa` cria a empresa, os perfis, o administrador e o convite de uma vez.

@@ -16,27 +16,44 @@ vizinho pelo que está descrito aqui; os detalhes ficam no README de cada um.
 | [`tabelas-api-banco-usp`](https://github.com/caioteixeir4/tabelas-api-banco-usp) | As **tabelas de negócio** (empresa, filial, pessoa, contato, endereço) e a **API REST**: regras de negócio, cifra dos dados pessoais, login (senha com 2FA, ou passkey) e emissão do token. Define **o que existe dentro dos schemas e como se usa**. | Contas do banco, tela; não atende o navegador |
 | [`bff-banco-usp`](https://github.com/caioteixeir4/bff-banco-usp) | O **site** e o servidor dele (BFF): as páginas, o cookie de sessão e a guarda do token, que nunca chega ao navegador. Repassa à API só o que o site usa. | Regra de negócio, acesso ao banco |
 
+**Legenda das cores**, a mesma em todos os desenhos do projeto ([explicação completa](https://github.com/caioteixeir4/tabelas-api-banco-usp/blob/main/docs/diagramas.md#como-ler-os-desenhos)):
+
 ```mermaid
+%%{init: {"theme": "base", "themeVariables": {"primaryColor": "#eef2f7", "primaryBorderColor": "#5d6b7c", "primaryTextColor": "#10161d", "textColor": "#10161d", "titleColor": "#10161d", "tertiaryColor": "#ffffff", "tertiaryTextColor": "#10161d", "lineColor": "#7d8ca0", "edgeLabelBackground": "#eef2f7", "clusterBkg": "#f6f8fb", "clusterBorder": "#9aa8b8", "actorBkg": "#ffffff", "actorBorder": "#5d6b7c", "actorTextColor": "#10161d", "actorLineColor": "#7d8ca0", "signalColor": "#5d6b7c", "signalTextColor": "#10161d", "sequenceNumberColor": "#ffffff", "noteBkgColor": "#dfe5ec", "noteBorderColor": "#5d6b7c", "noteTextColor": "#10161d"}, "flowchart": {"subGraphTitleMargin": {"top": 4, "bottom": 16}}, "sequence": {"wrap": true, "width": 190, "actorMargin": 30}}}%%
 flowchart LR
-    NAV["Navegador<br/>site + passkey do aparelho"]
-    subgraph BFF["bff-banco-usp"]
-        B["BFF<br/>páginas, sessão,<br/>guarda o token"]
-    end
-    subgraph API["tabelas-api-banco-usp"]
-        A["API REST<br/>regras de negócio,<br/>login por senha ou passkey, cifra"]
-    end
+    P["pessoa"]:::pessoa ~~~ S["parte do<br/>sistema"]:::servico ~~~ D[("dado<br/>guardado")]:::dado ~~~ E["de fora<br/>do sistema"]:::externo ~~~ Q{"pergunta"}:::pergunta ~~~ B["aceito"]:::bom ~~~ M["falta um<br/>passo"]:::meio ~~~ R["recusado"]:::ruim
+
+    classDef pessoa fill:#cfe0ff,stroke:#2f5fb3,color:#10254a
+    classDef servico fill:#bfeae4,stroke:#0b7c70,color:#08302b
+    classDef dado fill:#ddd0fb,stroke:#6b46b8,color:#28174e
+    classDef externo fill:#dfe5ec,stroke:#5d6b7c,color:#1d2631
+    classDef pergunta fill:#fff6c2,stroke:#a88400,color:#332900
+    classDef bom fill:#bdecc9,stroke:#1a7f37,color:#0c2f18
+    classDef meio fill:#ffd6a3,stroke:#b35c00,color:#402000
+    classDef ruim fill:#ffc9c2,stroke:#b42318,color:#47120d
+```
+
+```mermaid
+%%{init: {"theme": "base", "themeVariables": {"primaryColor": "#eef2f7", "primaryBorderColor": "#5d6b7c", "primaryTextColor": "#10161d", "textColor": "#10161d", "titleColor": "#10161d", "tertiaryColor": "#ffffff", "tertiaryTextColor": "#10161d", "lineColor": "#7d8ca0", "edgeLabelBackground": "#eef2f7", "clusterBkg": "#f6f8fb", "clusterBorder": "#9aa8b8", "actorBkg": "#ffffff", "actorBorder": "#5d6b7c", "actorTextColor": "#10161d", "actorLineColor": "#7d8ca0", "signalColor": "#5d6b7c", "signalTextColor": "#10161d", "sequenceNumberColor": "#ffffff", "noteBkgColor": "#dfe5ec", "noteBorderColor": "#5d6b7c", "noteTextColor": "#10161d"}, "flowchart": {"subGraphTitleMargin": {"top": 4, "bottom": 16}}, "sequence": {"wrap": true, "width": 190, "actorMargin": 30}}}%%
+flowchart TB
+    NAV["<b>Navegador</b><br/>site e passkey do aparelho"]:::pessoa
+    B["<b>bff-banco-usp</b><br/>páginas e sessão;<br/>guarda o token"]:::servico
+    A["<b>tabelas-api-banco-usp</b><br/>API: regras de negócio,<br/>login e cifra"]:::servico
     subgraph REGRAS["regras-banco-usp"]
-        S["scripts<br/>contas, schemas,<br/>hardening"]
-        O[("Oracle<br/>ambientes, auditoria, TDE")]
-        V[("Vault<br/>segredos")]
+        O[("<b>Oracle</b><br/>ambientes, auditoria,<br/>disco cifrado")]:::dado
+        S["<b>scripts</b><br/>contas, schemas,<br/>hardening"]:::servico
+        V[("<b>Vault</b><br/>segredos")]:::dado
     end
-    NAV -- "HTTPS + cookie de sessão<br/>(nunca o token)" --> B
-    B -- "segredo do BFF + token" --> A
-    A -- "conta de execução<br/>(proxy, só ler e gravar linhas)" --> O
-    A -. "conta de migração<br/>(só na subida)" .-> O
-    S -- "criam e endurecem" --> O
-    S -. "senhas e cópias de chaves" .-> V
-    S -. "grava o .env da API" .-> A
+    NAV -- "cookie de sessão<br/>(nunca o token)" --> B
+    B -- "segredo do BFF<br/>+ token" --> A
+    A -- "conta de execução:<br/>só lê e grava linhas" --> O
+    A -. "conta de migração,<br/>só na subida" .-> O
+    S -- "criam e<br/>endurecem" --> O
+    S -. "guardam<br/>senhas" .-> V
+
+    classDef pessoa fill:#cfe0ff,stroke:#2f5fb3,color:#10254a
+    classDef servico fill:#bfeae4,stroke:#0b7c70,color:#08302b
+    classDef dado fill:#ddd0fb,stroke:#6b46b8,color:#28174e
 ```
 Como se encaixam: `navegador → bff-banco-usp → tabelas-api-banco-usp → Oracle`, com o banco, os
 schemas protegidos e o Vault montados pelo `regras-banco-usp`. O que liga cada par:
@@ -165,7 +182,8 @@ arquivo explicam o "porquê" de cada peça, não só o "o quê"):
   no schema de log. O **banco** garante as regras, mesmo para quem contorna a API: toda empresa com
   pelo menos um administrador ativo, perfil do vínculo da mesma empresa, permissões exclusivas só no
   administrador, o administrador não se edita, quem fez cada mudança fica registrado, e cada troca de
-  cargo vai sozinha para o log (a API nem tem `INSERT` nele, e não tem `DELETE` em nada). O papel de
+  cargo vai sozinha para o log (a API nem tem `INSERT` nele, e não tem `DELETE` em nada). Perfil, permissão
+  de perfil e vínculo não se apagam, nem pelo DBA (ORA-20116): tirar é desativar. O papel de
   administrador da plataforma só se concede por
   [`infra/scripts/conceder-admin-plataforma.ps1`](infra/scripts/conceder-admin-plataforma.ps1).
   Testado em [`Test-Autorizacao.ps1`](infra/tests/caixa-preta/Test-Autorizacao.ps1).

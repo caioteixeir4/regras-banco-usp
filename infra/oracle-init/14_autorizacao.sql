@@ -30,6 +30,8 @@ ALTER SESSION SET CONTAINER = FREEPDB1;
 --     administradores nao se rebaixarem ao mesmo tempo); vale para o vinculo e para a conta (USUARIO.ATIVO);
 --   * o perfil do vinculo e da MESMA empresa (chave estrangeira composta);
 --   * so o ADMINISTRADOR tem as permissoes exclusivas;
+--   * perfil, permissao de perfil e vinculo nao se apagam, nem pelo DBA (ORA-20116): tirar e desativar a
+--     linha, que passa pelas regras acima e fica no LOG_PERMISSAO. Um DELETE nao deixaria rastro nele;
 --   * quem faz cada mudanca fica registrado: pela API, "USUARIO:<id>" (ou "SCRIPT:<nome>" nos scripts; obrigatorio: sem ele a
 --     gravacao e recusada); direto no banco, a conta de quem mudou.
 --
@@ -146,6 +148,11 @@ DECLARE
                 END IF;
             ELSE
                 :NEW.ATUALIZADO_POR := NVL(SYS_CONTEXT(''USERENV'', ''PROXY_USER''), SYS_CONTEXT(''USERENV'', ''SESSION_USER''));
+            END IF;';
+        -- Apagar a linha escaparia das regras e do LOG_PERMISSAO: ninguem apaga, desativa-se.
+        v_sem_delete VARCHAR2(200) :=
+            'IF DELETING THEN
+                RAISE_APPLICATION_ERROR(-20116, ''Perfil, permissao e vinculo nao se apagam: desative a linha (fica no LOG_PERMISSAO).'');
             END IF;';
     BEGIN
         -- ======================= TABELAS =======================
@@ -332,11 +339,12 @@ DECLARE
         -- nenhum perfil vira fixo depois de criado nem muda de empresa; perfil com usuarios ativos
         -- nao e desativado. A criacao vai para o LOG_PERMISSAO.
         executar('CREATE OR REPLACE TRIGGER ' || v_login || '.PERFIL_TRG
-            BEFORE INSERT OR UPDATE ON ' || v_login || '.PERFIL
+            BEFORE INSERT OR UPDATE OR DELETE ON ' || v_login || '.PERFIL
             FOR EACH ROW
             DECLARE
                 v_total NUMBER;
             BEGIN
+                ' || v_sem_delete || '
                 ' || v_quem || '
                 :NEW.ATUALIZADO_EM := ' || v_agora || ';
                 IF INSERTING THEN
@@ -361,7 +369,7 @@ DECLARE
         -- PERFIL_PERMISSAO: o ADMINISTRADOR ja tem tudo (nao recebe linhas); permissao exclusiva do
         -- administrador nao vai para outro perfil; cada mudanca vai para o LOG_PERMISSAO.
         executar('CREATE OR REPLACE TRIGGER ' || v_login || '.PERFIL_PERMISSAO_TRG
-            BEFORE INSERT OR UPDATE ON ' || v_login || '.PERFIL_PERMISSAO
+            BEFORE INSERT OR UPDATE OR DELETE ON ' || v_login || '.PERFIL_PERMISSAO
             FOR EACH ROW
             DECLARE
                 v_fixo      BOOLEAN;
@@ -370,6 +378,7 @@ DECLARE
                 v_codigo    VARCHAR2(60);
                 v_exclusiva BOOLEAN;
             BEGIN
+                ' || v_sem_delete || '
                 ' || v_quem || '
                 :NEW.ATUALIZADO_EM := ' || v_agora || ';
                 IF UPDATING AND (:NEW.PERFIL_ID <> :OLD.PERFIL_ID OR :NEW.PERMISSAO_ID <> :OLD.PERMISSAO_ID) THEN
@@ -395,13 +404,14 @@ DECLARE
         -- USUARIO_EMPRESA: o vinculo nao muda de usuario nem de empresa; perfil inativo nao recebe
         -- ninguem; cada mudanca (de qual perfil para qual) vai para o LOG_PERMISSAO.
         executar('CREATE OR REPLACE TRIGGER ' || v_login || '.USUARIO_EMPRESA_TRG
-            BEFORE INSERT OR UPDATE ON ' || v_login || '.USUARIO_EMPRESA
+            BEFORE INSERT OR UPDATE OR DELETE ON ' || v_login || '.USUARIO_EMPRESA
             FOR EACH ROW
             DECLARE
                 v_antes  VARCHAR2(50 CHAR);
                 v_depois VARCHAR2(50 CHAR);
                 v_ativo  BOOLEAN;
             BEGIN
+                ' || v_sem_delete || '
                 ' || v_quem || '
                 :NEW.ATUALIZADO_EM := ' || v_agora || ';
                 IF UPDATING AND (:NEW.USUARIO_ID <> :OLD.USUARIO_ID OR :NEW.EMPRESA_ID <> :OLD.EMPRESA_ID) THEN
