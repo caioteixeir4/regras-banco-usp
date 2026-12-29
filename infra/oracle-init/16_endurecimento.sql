@@ -37,11 +37,24 @@ DECLARE
         v_login  VARCHAR2(60) := v_env || '_LOGIN';
         v_sessao VARCHAR2(60) := v_env || '_SESSAO';
         v_app    VARCHAR2(60) := v_env || '_APP';
+        v_total  NUMBER;
     BEGIN
-        revogar('REVOKE UPDATE ON ' || v_login || '.USUARIO FROM ' || v_app);
+        -- So se ainda houver o UPDATE na TABELA inteira: o REVOKE tiraria tambem as permissoes por coluna
+        -- que o passo 20 da (senha, 2FA, identificadores), se este passo rodar de novo depois dele.
+        SELECT COUNT(*) INTO v_total FROM dba_tab_privs
+         WHERE owner = v_login AND table_name = 'USUARIO' AND grantee = v_app AND privilege = 'UPDATE';
+        IF v_total > 0 THEN
+            revogar('REVOKE UPDATE ON ' || v_login || '.USUARIO FROM ' || v_app);
+        END IF;
         executar('GRANT UPDATE (ATIVO) ON ' || v_login || '.USUARIO TO ' || v_app);
         revogar('REVOKE UPDATE ON ' || v_login || '.PERFIL FROM ' || v_app);
 
+        -- So cria o gatilho se ele ainda nao existe: o passo 17 o substitui por uma versao maior (com a
+        -- regra do VERIFICADO_EM), e rodar este passo de novo depois do 17 nao pode voltar a versao antiga.
+        SELECT COUNT(*) INTO v_total FROM dba_triggers WHERE owner = v_sessao AND trigger_name = 'TOKEN_IMUTAVEL_TRG';
+        IF v_total > 0 THEN
+            RETURN;
+        END IF;
         executar('CREATE OR REPLACE TRIGGER ' || v_sessao || '.TOKEN_IMUTAVEL_TRG
             BEFORE UPDATE ON ' || v_sessao || '.TOKEN
             FOR EACH ROW

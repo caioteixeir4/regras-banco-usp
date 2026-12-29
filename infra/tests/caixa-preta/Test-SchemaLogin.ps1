@@ -72,12 +72,15 @@ try {
         'LOGIN.PERFIL_PERMISSAO:INSERT,LOGIN.PERFIL_PERMISSAO:SELECT,LOGIN.PERFIL_PERMISSAO:UPDATE,LOGIN.PERMISSAO:SELECT,LOGIN.TERMO:SELECT,' +
         'LOGIN.USUARIO:INSERT,LOGIN.USUARIO:SELECT,LOGIN.USUARIO_EMPRESA:INSERT,LOGIN.USUARIO_EMPRESA:SELECT,LOGIN.USUARIO_EMPRESA:UPDATE,' +
         'SESSAO.BLOQUEIO_IP:INSERT,SESSAO.BLOQUEIO_IP:SELECT,SESSAO.BLOQUEIO_IP:UPDATE,SESSAO.DESAFIO:INSERT,SESSAO.DESAFIO:SELECT,' +
-        'SESSAO.DESAFIO:UPDATE,SESSAO.TOKEN:INSERT,SESSAO.TOKEN:SELECT,SESSAO.TOKEN:UPDATE'
-    # Permissao por coluna: do USUARIO, a API so liga e desliga (ATIVO).
+        'SESSAO.DESAFIO:UPDATE,SESSAO.DISPOSITIVO_CONFIAVEL:INSERT,SESSAO.DISPOSITIVO_CONFIAVEL:SELECT,SESSAO.TOKEN:INSERT,SESSAO.TOKEN:SELECT,SESSAO.TOKEN:UPDATE'
     $colunas = Invoke-Sys "SELECT 'C=' || LISTAGG(table_name || '.' || column_name || ':' || privilege, ',') WITHIN GROUP (ORDER BY table_name, column_name) FROM dba_col_privs WHERE grantee = '${amb}_APP' AND owner IN ('${amb}_LOGIN', '${amb}_SESSAO');"
-    # Por coluna: do USUARIO so ATIVO; do convite de vinculo, so as colunas da resposta (passo 18).
-    $colunasEsperadas = 'C=CONVITE_VINCULO.IP_RESPOSTA:UPDATE,CONVITE_VINCULO.RESPONDIDO_POR:UPDATE,CONVITE_VINCULO.SITUACAO:UPDATE,USUARIO.ATIVO:UPDATE'
-    $results += New-TestResult -Name "A conta de execucao da API tem EXATAMENTE: passkey, convite, codigo de recuperacao, permissao de perfil, vinculo com empresa, token, desafio e bloqueio de IP (ler, criar, alterar); usuario e perfil (ler e criar; do usuario, UPDATE so na coluna ATIVO); aceite de termos (ler e criar); convite de vinculo (ler, criar e, so nas colunas da resposta, alterar); parametros, termos, lista de permissoes e administradores da plataforma (so ler). Nenhum DELETE" -Passed ((($privs -replace '\s', '') -eq $esperado) -and (($colunas -replace '\s', '') -eq $colunasEsperadas)) -Details "obtido:  $($privs -replace '\s', '') $colunas`nesperado: $esperado $colunasEsperadas"
+    # Por coluna: do USUARIO so ATIVO, a senha, o 2FA e os identificadores (passo 20; HANDLE e e-mail nunca); do convite de
+    # vinculo, so as colunas da resposta (passo 18); do computador de confianca, so o uso e a revogacao (passo 20).
+    $colunasEsperadas = 'C=CONVITE_VINCULO.IP_RESPOSTA:UPDATE,CONVITE_VINCULO.RESPONDIDO_POR:UPDATE,CONVITE_VINCULO.SITUACAO:UPDATE,' +
+        'DISPOSITIVO_CONFIAVEL.REVOGADO_EM:UPDATE,DISPOSITIVO_CONFIAVEL.ULTIMO_USO_EM:UPDATE,USUARIO.ATIVO:UPDATE,USUARIO.LOGIN_POR_TELEFONE:UPDATE,' +
+        'USUARIO.NOME_USUARIO:UPDATE,USUARIO.SENHA_HASH:UPDATE,USUARIO.TELEFONE_CIFRADO:UPDATE,USUARIO.TELEFONE_INDICE:UPDATE,USUARIO.TOTP_ATIVADO_EM:UPDATE,' +
+        'USUARIO.TOTP_SEGREDO_CIFRADO:UPDATE,USUARIO.TOTP_ULTIMO_PASSO:UPDATE'
+    $results += New-TestResult -Name "A conta de execucao da API tem EXATAMENTE: passkey, convite, codigo de recuperacao, permissao de perfil, vinculo com empresa, token, desafio e bloqueio de IP (ler, criar, alterar); usuario e perfil (ler e criar; do usuario, UPDATE so em ATIVO, senha, 2FA e identificadores); computador de confianca (ler, criar e, so no uso e na revogacao, alterar); aceite de termos (ler e criar); convite de vinculo (ler, criar e, so nas colunas da resposta, alterar); parametros, termos, lista de permissoes e administradores da plataforma (so ler). Nenhum DELETE" -Passed ((($privs -replace '\s', '') -eq $esperado) -and (($colunas -replace '\s', '') -eq $colunasEsperadas)) -Details "obtido:  $($privs -replace '\s', '') $colunas`nesperado: $esperado $colunasEsperadas"
 
     $migPriv = Invoke-Sys "SELECT 'M=' || COUNT(*) FROM dba_tab_privs WHERE grantee = '$amb' AND owner IN ('${amb}_LOGIN', '${amb}_SESSAO');"
     $migLe = Invoke-Como $connMig "SELECT COUNT(*) FROM ${amb}_LOGIN.USUARIO;"
@@ -87,7 +90,7 @@ try {
     $mudaParam = Invoke-Como $connExec "UPDATE ${amb}_LOGIN.PARAMETRO_SEGURANCA SET VALOR = 999 WHERE CHAVE = 'TOKEN_MINUTOS';"
     $apagaToken = Invoke-Como $connExec "DELETE FROM ${amb}_SESSAO.TOKEN;"
     $apagaLog = Invoke-Como $connExec "DELETE FROM ${amb}_LOG.LOG_SEGURANCA;"
-    $results += New-TestResult -Name "A API le os 11 parametros (o 11o, CONFIRMACAO_MINUTOS, veio no passo 17) mas NAO os altera, nao apaga token e nao apaga log de seguranca (ORA-01031/41900)" -Passed (($leParam -match 'N=11') -and ($mudaParam -match 'ORA-(01031|41900)') -and ($apagaToken -match 'ORA-(01031|41900)') -and ($apagaLog -match 'ORA-(01031|41900)')) -Details "$leParam`n$mudaParam`n$apagaToken`n$apagaLog"
+    $results += New-TestResult -Name "A API le os 16 parametros (CONFIRMACAO_MINUTOS veio no passo 17; os 5 do login por senha, no 20) mas NAO os altera, nao apaga token e nao apaga log de seguranca (ORA-01031/41900)" -Passed (($leParam -match 'N=16') -and ($mudaParam -match 'ORA-(01031|41900)') -and ($apagaToken -match 'ORA-(01031|41900)') -and ($apagaLog -match 'ORA-(01031|41900)')) -Details "$leParam`n$mudaParam`n$apagaToken`n$apagaLog"
 
     # --- parametro alterado vai para o log sozinho ----------------------------------------
     $antes = Invoke-Sys "SELECT 'V=' || VALOR FROM ${amb}_LOGIN.PARAMETRO_SEGURANCA WHERE CHAVE = 'IP_MAX_FALHAS';"

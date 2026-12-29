@@ -45,6 +45,18 @@ DECLARE
         executar('ALTER TABLE ' || p_dono || '.' || p_tabela || ' ADD CONSTRAINT ' || p_nome || ' CHECK (' || p_regra || ')');
     END;
 
+    -- So troca a lista se ela ainda nao tem o valor deste passo: um passo posterior (ex.: o 20) pode ter
+    -- aumentado a lista, e rodar este passo de novo nao pode tira-los.
+    PROCEDURE acrescentar_check(p_dono VARCHAR2, p_tabela VARCHAR2, p_nome VARCHAR2, p_regra VARCHAR2, p_valor VARCHAR2) IS
+        v_total NUMBER;
+    BEGIN
+        SELECT COUNT(*) INTO v_total FROM dba_constraints
+         WHERE owner = p_dono AND constraint_name = p_nome AND INSTR(search_condition_vc, '''' || p_valor || '''') > 0;
+        IF v_total = 0 THEN
+            trocar_check(p_dono, p_tabela, p_nome, p_regra);
+        END IF;
+    END;
+
     PROCEDURE aplicar(p_ambiente VARCHAR2) IS
         v_env    VARCHAR2(60) := 'KAWASHI_ENV_' || p_ambiente;
         v_login  VARCHAR2(60) := v_env || '_LOGIN';
@@ -103,9 +115,9 @@ DECLARE
                     RAISE_APPLICATION_ERROR(-20112, ''A ultima confirmacao com a passkey nao volta nem vai para o futuro.'');
                 END IF;
             END;');
-        trocar_check(v_sessao, 'DESAFIO', 'CK_DESAFIO_FINALIDADE', q'[FINALIDADE IN ('LOGIN', 'CADASTRO', 'CONFIRMACAO')]');
+        acrescentar_check(v_sessao, 'DESAFIO', 'CK_DESAFIO_FINALIDADE', q'[FINALIDADE IN ('LOGIN', 'CADASTRO', 'CONFIRMACAO')]', 'CONFIRMACAO');
         -- Confirmacao que falha conta como tentativa do IP, como um login com falha.
-        trocar_check(v_log, 'TENTATIVA_LOGIN', 'CK_TENTATIVA_METODO', q'[METODO IN ('PASSKEY', 'CODIGO_RECUPERACAO', 'CONVITE', 'CONFIRMACAO')]');
+        acrescentar_check(v_log, 'TENTATIVA_LOGIN', 'CK_TENTATIVA_METODO', q'[METODO IN ('PASSKEY', 'CODIGO_RECUPERACAO', 'CONVITE', 'CONFIRMACAO')]', 'CONFIRMACAO');
         EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM ' || v_login || '.PARAMETRO_SEGURANCA WHERE CHAVE = ''CONFIRMACAO_MINUTOS''' INTO v_total;
         IF v_total = 0 THEN
             executar('INSERT INTO ' || v_login || '.PARAMETRO_SEGURANCA (CHAVE, VALOR, DESCRICAO, ATUALIZADO_POR) VALUES '
