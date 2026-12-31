@@ -11,6 +11,7 @@
       - quem convidou, IP, hora, empresa e cargo nao mudam: a API nem tem permissao, e o DBA e barrado
         pelo gatilho (ORA-20114); ninguem apaga convite;
       - aceitar so o proprio convidado; a resposta e uma so;
+      - quem convida, e quem cancela, tem de poder dar aquele cargo nesta empresa (ORA-20117 e ORA-20118);
       - cada convite e cada resposta vao sozinhos para o LOG_PERMISSAO e para o LOG_SEGURANCA (com o IP).
 #>
 [CmdletBinding()]
@@ -68,13 +69,16 @@ try {
     $preparo = Invoke-Como $api @"
 INSERT INTO $L.USUARIO (PESSOA_ID, EMAIL_CIFRADO, EMAIL_INDICE, HANDLE) VALUES (-41, 'v1:' || RPAD('x', 60, 'x'), LOWER(RAWTOHEX(STANDARD_HASH('$marca-adm', 'SHA256'))), SUBSTR(LOWER(RAWTOHEX(STANDARD_HASH('$marca-h1', 'SHA256'))), 1, 43));
 INSERT INTO $L.USUARIO (PESSOA_ID, EMAIL_CIFRADO, EMAIL_INDICE, HANDLE) VALUES (-42, 'v1:' || RPAD('x', 60, 'x'), LOWER(RAWTOHEX(STANDARD_HASH('$marca-cvd', 'SHA256'))), SUBSTR(LOWER(RAWTOHEX(STANDARD_HASH('$marca-h2', 'SHA256'))), 1, 43));
-INSERT INTO $L.PERFIL (EMPRESA_ID, NOME, FIXO, ATUALIZADO_POR) VALUES ($empresa, 'ADMINISTRADOR', TRUE, 'USUARIO:1');
-INSERT INTO $L.PERFIL (EMPRESA_ID, NOME, ATUALIZADO_POR) VALUES ($empresa, 'OPERADOR', 'USUARIO:1');
+INSERT INTO $L.PERFIL (EMPRESA_ID, NOME, FIXO, ATUALIZADO_POR) VALUES ($empresa, 'ADMINISTRADOR', TRUE, 'SCRIPT:TESTE');
+INSERT INTO $L.PERFIL (EMPRESA_ID, NOME, ATUALIZADO_POR) VALUES ($empresa, 'OPERADOR', 'SCRIPT:TESTE');
 COMMIT;
 "@
     $adm = Get-Id "SELECT ID FROM $L.USUARIO WHERE EMAIL_INDICE = LOWER(RAWTOHEX(STANDARD_HASH('$marca-adm', 'SHA256')))"
     $cvd = Get-Id "SELECT ID FROM $L.USUARIO WHERE EMAIL_INDICE = LOWER(RAWTOHEX(STANDARD_HASH('$marca-cvd', 'SHA256')))"
     $ope = Get-Id "SELECT ID FROM $L.PERFIL WHERE EMPRESA_ID = $empresa AND NOME = 'OPERADOR'"
+
+    $semPoder = Invoke-Como $api "INSERT INTO $L.CONVITE_VINCULO (USUARIO_ID, EMPRESA_ID, PERFIL_ID, CONVIDADO_POR, CONVIDADO_POR_USUARIO_ID, EXPIRA_EM) VALUES ($cvd, $empresa, $ope, 'USUARIO:$adm', $adm, SYS_EXTRACT_UTC(SYSTIMESTAMP) + INTERVAL '7' DAY);"
+    $preparo += Invoke-Como $api "INSERT INTO $L.USUARIO_EMPRESA (USUARIO_ID, EMPRESA_ID, PERFIL_ID, ATUALIZADO_POR) SELECT $adm, $empresa, ID, 'SCRIPT:TESTE' FROM $L.PERFIL WHERE EMPRESA_ID = $empresa AND FIXO;`nCOMMIT;"
 
     # --- quem convidou: a API tem de dizer, e a hora e do banco ------------------------------------
     $semAutor = Invoke-Como $api "INSERT INTO $L.CONVITE_VINCULO (USUARIO_ID, EMPRESA_ID, PERFIL_ID, CONVIDADO_POR, CONVIDADO_POR_USUARIO_ID, IP_ORIGEM, EXPIRA_EM) VALUES ($cvd, $empresa, $ope, 'USUARIO:999', $adm, '203.0.113.9', SYS_EXTRACT_UTC(SYSTIMESTAMP) + INTERVAL '7' DAY);"
@@ -82,6 +86,13 @@ COMMIT;
     $id = Get-Id "SELECT ID FROM $L.CONVITE_VINCULO WHERE USUARIO_ID = $cvd AND EMPRESA_ID = $empresa"
     $hora = Invoke-Sys "SELECT 'H=' || CASE WHEN CRIADO_EM > SYS_EXTRACT_UTC(SYSTIMESTAMP) - INTERVAL '5' MINUTE THEN 'agora' ELSE 'informada' END FROM $L.CONVITE_VINCULO WHERE ID = $id;"
     $results += New-TestResult -Name "A API tem de dizer quem convidou (USUARIO:<id> igual ao id; senao ORA-20114); a hora do convite e a do banco (a informada, de 2000, e ignorada)" -Passed (($preparo -notmatch 'ORA-') -and ($semAutor -match 'ORA-20114') -and ($cria -notmatch 'ORA-') -and ($hora -match 'H=agora')) -Details "$semAutor`n$cria`n$hora"
+
+    # Um terceiro, com um cargo que so cuida dos usuarios: o convite do administrador e para um cargo que pode mais.
+    Invoke-Como $api "INSERT INTO $L.USUARIO (PESSOA_ID, EMAIL_CIFRADO, EMAIL_INDICE, HANDLE) VALUES (-43, 'v1:' || RPAD('x', 60, 'x'), LOWER(RAWTOHEX(STANDARD_HASH('$marca-rh', 'SHA256'))), SUBSTR(LOWER(RAWTOHEX(STANDARD_HASH('$marca-h3', 'SHA256'))), 1, 43));`nINSERT INTO $L.PERFIL (EMPRESA_ID, NOME, ATUALIZADO_POR) VALUES ($empresa, 'RH', 'USUARIO:$adm');`nINSERT INTO $L.PERFIL_PERMISSAO (PERFIL_ID, PERMISSAO_ID, ATUALIZADO_POR) SELECT p.ID, m.ID, 'USUARIO:$adm' FROM $L.PERFIL p JOIN $L.PERMISSAO m ON (p.NOME = 'RH' AND m.CODIGO = 'USUARIO_GERENCIAR') OR (p.NOME = 'OPERADOR' AND m.CODIGO = 'PESSOA_LER') WHERE p.EMPRESA_ID = $empresa;`nCOMMIT;" | Out-Null
+    $rh = Get-Id "SELECT ID FROM $L.USUARIO WHERE EMAIL_INDICE = LOWER(RAWTOHEX(STANDARD_HASH('$marca-rh', 'SHA256')))"
+    $entraRh = Invoke-Como $api "INSERT INTO $L.USUARIO_EMPRESA (USUARIO_ID, EMPRESA_ID, PERFIL_ID, ATUALIZADO_POR) SELECT $rh, $empresa, ID, 'USUARIO:$adm' FROM $L.PERFIL WHERE EMPRESA_ID = $empresa AND NOME = 'RH';`nCOMMIT;"
+    $rhCancela = Invoke-Como $api "UPDATE $L.CONVITE_VINCULO SET SITUACAO = 'CANCELADO', RESPONDIDO_POR = 'USUARIO:$rh' WHERE ID = $id;"
+    $results += New-TestResult -Name "Quem convida ou cancela tem de poder dar aquele cargo: quem nao tem acesso a empresa nao convida (ORA-20117), e quem so cuida dos usuarios nao mexe em convite para cargo que pode mais (ORA-20118)" -Passed (($semPoder -match 'ORA-20117') -and ($entraRh -notmatch 'ORA-') -and ($rhCancela -match 'ORA-20118')) -Details "$semPoder`n$entraRh`n$rhCancela"
 
     # --- quem convidou, IP e hora nao mudam ------------------------------------------------------
     $apiMuda = @(
@@ -113,11 +124,17 @@ ALTER TRIGGER $L.CONVITE_VINCULO_TRG DISABLE;
 DELETE FROM $L.CONVITE_VINCULO WHERE EMPRESA_ID = $empresa;
 COMMIT;
 ALTER TRIGGER $L.CONVITE_VINCULO_TRG ENABLE;
+ALTER TRIGGER $L.USUARIO_EMPRESA_TRG DISABLE;
+ALTER TRIGGER $L.PERFIL_PERMISSAO_TRG DISABLE;
 ALTER TRIGGER $L.PERFIL_TRG DISABLE;
+DELETE FROM $L.USUARIO_EMPRESA WHERE EMPRESA_ID = $empresa;
+DELETE FROM $L.PERFIL_PERMISSAO WHERE PERFIL_ID IN (SELECT ID FROM $L.PERFIL WHERE EMPRESA_ID = $empresa);
 DELETE FROM $L.PERFIL WHERE EMPRESA_ID = $empresa;
 COMMIT;
+ALTER TRIGGER $L.USUARIO_EMPRESA_TRG ENABLE;
+ALTER TRIGGER $L.PERFIL_PERMISSAO_TRG ENABLE;
 ALTER TRIGGER $L.PERFIL_TRG ENABLE;
-DELETE FROM $L.USUARIO WHERE EMAIL_INDICE IN (LOWER(RAWTOHEX(STANDARD_HASH('$marca-adm', 'SHA256'))), LOWER(RAWTOHEX(STANDARD_HASH('$marca-cvd', 'SHA256'))));
+DELETE FROM $L.USUARIO WHERE EMAIL_INDICE IN (LOWER(RAWTOHEX(STANDARD_HASH('$marca-adm', 'SHA256'))), LOWER(RAWTOHEX(STANDARD_HASH('$marca-cvd', 'SHA256'))), LOWER(RAWTOHEX(STANDARD_HASH('$marca-rh', 'SHA256'))));
 COMMIT;
 "@ | Out-Null
     if ($exec) {

@@ -18,7 +18,10 @@ ALTER SESSION SET CONTAINER = FREEPDB1;
 --   - quem convidou, empresa, cargo, IP, hora e validade nao mudam depois de criados;
 --   - a situacao so sai de PENDENTE, uma vez;
 --   - aceitar ou recusar, so o proprio convidado (RESPONDIDO_POR = USUARIO:<o convidado>);
---   - um convite pendente por pessoa e empresa; validade de no maximo 30 dias.
+--   - um convite pendente por pessoa e empresa; validade de no maximo 30 dias;
+--   - quem convida (e quem cancela) tem de poder dar aquele cargo nesta empresa: CONFERIR_AUTOR, passo 14
+--     (ORA-20117 e ORA-20118). No aceite, o vinculo e gravado em nome de quem convidou e passa pela mesma
+--     conferencia: convite de quem perdeu esse poder nao vale mais.
 -- A API so le, cria e responde (UPDATE so nas colunas da resposta); ninguem apaga.
 --
 -- Idempotente.
@@ -113,6 +116,7 @@ DECLARE
                     IF :NEW.CONVIDADO_POR_USUARIO_ID = :NEW.USUARIO_ID THEN
                         RAISE_APPLICATION_ERROR(-20114, ''Ninguem convida a si mesmo.'');
                     END IF;
+                    ' || v_login || '.CONFERIR_AUTOR(:NEW.CONVIDADO_POR, :NEW.EMPRESA_ID, ''USUARIO_GERENCIAR'', :NEW.PERFIL_ID);
                     RETURN;
                 END IF;
                 -- UPDATE
@@ -140,6 +144,10 @@ DECLARE
                     END IF;
                 ELSE
                     :NEW.RESPONDIDO_POR := NVL(SYS_CONTEXT(''USERENV'', ''PROXY_USER''), SYS_CONTEXT(''USERENV'', ''SESSION_USER''));
+                END IF;
+                -- Vencido nao vale mais nada: qualquer um que convide de novo pode encerra-lo.
+                IF :NEW.SITUACAO = ''CANCELADO'' AND :OLD.EXPIRA_EM > ' || v_agora || ' THEN
+                    ' || v_login || '.CONFERIR_AUTOR(:NEW.RESPONDIDO_POR, :OLD.EMPRESA_ID, ''USUARIO_GERENCIAR'', :OLD.PERFIL_ID);
                 END IF;
                 :NEW.RESPONDIDO_EM := ' || v_agora || ';
             END;');

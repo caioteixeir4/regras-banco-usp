@@ -266,7 +266,7 @@
       <div class="glance-row"><dt>Onde roda</dt><dd>Cinco containers Docker: Oracle Database Free, HashiCorp Vault, e-mail de teste, a API e o site.</dd></div>
       <div class="glance-row"><dt>O que protege</dt><dd>Senha, sessão, auditoria, logon, privilégios mínimos e 6 ambientes separados.</dd></div>
       <div class="glance-row"><dt>Quem entra</dt><dd>Pessoas, por perfil, atuando como o schema do ambiente (proxy). A API entra pelo mesmo caminho, com uma conta de serviço por ambiente.</dd></div>
-      <div class="glance-row"><dt>Como se prova</dt><dd>437 casos de teste em 50 arquivos, todos passando, rodando contra Oracle e Vault reais.</dd></div>
+      <div class="glance-row"><dt>Como se prova</dt><dd>442 casos de teste em 50 arquivos, todos passando, rodando contra Oracle e Vault reais.</dd></div>
       <div class="glance-row"><dt>O que não está aqui</dt><dd>As tabelas de cadastro e a API (<code>tabelas-api-banco-usp</code>) e o site (<code>bff-banco-usp</code>).</dd></div>
     </dl>
 
@@ -275,7 +275,7 @@
       <div class="stat"><b>6</b><span>ambientes</span></div>
       <div class="stat"><b>5</b><span>perfis de acesso</span></div>
       <div class="stat"><b>5</b><span>tabelas de controle</span></div>
-      <div class="stat"><b>437</b><span>casos de teste</span></div>
+      <div class="stat"><b>442</b><span>casos de teste</span></div>
       <div class="stat"><b>38</b><span>achados documentados</span></div>
     </div>
     <ul class="cores" aria-label="Legenda das cores dos desenhos">
@@ -530,7 +530,7 @@ flowchart TB
         <p class="where">14 · 15 · 18</p>
         <ul>
           <li>O cargo é do vínculo da pessoa com cada empresa, e precisa ser um perfil daquela empresa</li>
-          <li>Empresa nunca fica sem administrador; permissão de dar cargo é exclusiva dele</li>
+          <li>Empresa nunca fica sem administrador; só ele libera a outro cargo o cuidado dos usuários ou dos cargos, e quem recebe não aumenta o próprio poder</li>
           <li>Cargo, permissão e vínculo não se apagam, nem pelo DBA: tirar é desativar, e fica no log</li>
           <li>Toda troca de cargo vai para o <code>LOG_PERMISSAO</code>: quem, de qual, para qual</li>
           <li>Aceite dos termos (LGPD) e convite entre empresas guardam quem, quando e de qual IP, sem poder mudar depois</li>
@@ -862,16 +862,16 @@ flowchart LR
 
   <section id="testes" class="section">
     <span class="section-tag">Prova</span>
-    <h2>437 casos em 50 arquivos, contra Oracle e Vault reais</h2>
+    <h2>442 casos em 50 arquivos, contra Oracle e Vault reais</h2>
     <p class="desc">
       Nada de mock. Cada teste cria os próprios dados descartáveis e limpa tudo no final, mesmo se falhar
       no meio. Rodar um teste sozinho ou todos dá o mesmo resultado.
     </p>
 
-    <div class="bar" role="img" aria-label="Distribuição dos 437 casos: 6 unitários, 63 caixa-branca, 346 caixa-preta, 22 outros">
+    <div class="bar" role="img" aria-label="Distribuição dos 442 casos: 6 unitários, 63 caixa-branca, 351 caixa-preta, 22 outros">
       <i style="flex:6;background:var(--c4)"></i>
       <i style="flex:63;background:var(--c2)"></i>
-      <i style="flex:346;background:var(--c1)"></i>
+      <i style="flex:351;background:var(--c1)"></i>
       <i style="flex:22;background:var(--c3)"></i>
     </div>
     <div class="legend">
@@ -887,7 +887,7 @@ flowchart LR
       </div>
       <div class="lg">
         <h3><i style="background:var(--c1)"></i>Caixa-preta</h3>
-        <p class="n">34 arquivos · 346 casos</p>
+        <p class="n">34 arquivos · 351 casos</p>
         <p>Olha de fora: quem consegue entrar, onde, e o que pode fazer. Só importa a resposta do login e do SQL.</p>
       </div>
       <div class="lg">
@@ -928,7 +928,7 @@ flowchart LR
 
 # um teste específico
 ./infra/tests/caixa-preta/Test-MatrizAcessoPorPerfil.ps1</pre>
-    <p class="note">Última rodada completa: 30/12/2026, <strong>437 passaram, 0 falharam</strong>.</p>
+    <p class="note">Última rodada completa: 30/12/2026, <strong>442 passaram, 0 falharam</strong>.</p>
   </section>
 
   <section id="achados" class="section">
@@ -974,7 +974,7 @@ flowchart LR
    │  ├─ hardening-rede.md        <em>conexão cifrada e listener travado: o que muda e como se prova</em>
    │  ├─ backup-oracle.md        <em>volumes, cópia do banco e como restaurar</em>
    │  └─ pesquisa-protecoes-avancadas.md <em>VPD, enclaves, marca d'água, cifra homomórfica</em>
-   └─ tests/                      <em>50 arquivos de teste, 437 casos</em>
+   └─ tests/                      <em>50 arquivos de teste, 442 casos</em>
       ├─ Run-AllTests.ps1
       ├─ lib/TestHelpers.ps1
       ├─ unitarios/  caixa-branca/  caixa-preta/  outros/</pre>

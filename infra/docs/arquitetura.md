@@ -543,12 +543,15 @@ flowchart TB
     PP[("<b>PERFIL_PERMISSAO</b><br/>o que o cargo pode")]:::dado
 
     UE --> T1{"autor e cargo<br/>válidos?"}:::pergunta
+    UE --> T4{"o autor pode<br/>mexer neste cargo?"}:::pergunta
+    PP --> T4
     UE --> T2{"sobrou um<br/>administrador?"}:::pergunta
-    PP --> T3{"permissão cabe<br/>neste cargo?"}:::pergunta
+    PP --> T3{"o cargo não<br/>é o fixo?"}:::pergunta
     T1 -- não --> X1["recusa<br/>ORA-20104, 20109, 20110"]:::ruim
     T1 -- sim --> LOG[("<b>LOG_PERMISSAO</b><br/>de, para, quem, quando")]:::dado
+    T4 -- não --> X4["desfaz tudo<br/>ORA-20108, 20117, 20118"]:::ruim
     T2 -- não --> X2["desfaz tudo<br/>ORA-20103"]:::ruim
-    T3 -- não --> X3["recusa<br/>ORA-20107, 20108"]:::ruim
+    T3 -- não --> X3["recusa<br/>ORA-20107"]:::ruim
     T3 -- sim --> LOG2[("<b>LOG_PERMISSAO</b><br/>permissão posta<br/>ou tirada")]:::dado
 
     classDef pessoa fill:#cfe0ff,stroke:#2f5fb3,color:#10254a
@@ -562,8 +565,23 @@ flowchart TB
   de empresa. É conferido linha a linha.
 - **Sobrou um administrador:** no fim do comando, a empresa ainda precisa ter um `ADMINISTRADOR` ativo; o
   gatilho trava esse perfil enquanto confere.
-- **Permissão cabe neste cargo:** permissão exclusiva do administrador não entra em outro perfil, e perfil
-  fixo não se altera.
+- **O cargo não é o fixo:** o `ADMINISTRADOR` tem todas as permissões, sem linha nenhuma, e não se altera.
+- **O autor pode mexer neste cargo:** vale para o que vem da API com `USUARIO:<id>`; script e DBA passam (e ficam
+  no log). A procedure `CONFERIR_AUTOR`, que ninguém chama de fora, confere no fim do comando:
+  - o `ADMINISTRADOR` da empresa pode tudo;
+  - os outros precisam da liberação que só ele dá: `USUARIO_GERENCIAR` para dar e tirar acesso,
+    `PERFIL_GERENCIAR` para os cargos. Sem ela, ou de fora da empresa: `ORA-20117`;
+  - com ela, só mexem em cargo que não é fixo, não tem liberação e não pode nada que o do autor não possa
+    (`ORA-20118`). O próprio cargo nunca passa nessa conta: ninguém se promove;
+  - liberação (`PERMISSAO.SO_ADMIN_LIBERA`), só o `ADMINISTRADOR` dá ou tira (`ORA-20108`);
+  - o administrador da plataforma entra só para a empresa nascer: enquanto ela não tem administrador.
+
+  **O limite dela:** quem diz o autor é a API. A procedure segura um defeito na API (uma rota que esqueça de
+  conferir), não uma API invadida, que poderia informar outro usuário ou se dizer um script. Para isso ficam as
+  travas que não dependem do autor (2.8) e o `LOG_PERMISSAO`, que a API não consegue alterar.
+
+  O mesmo vale para convidar e para cancelar um convite (`18_convite_de_vinculo.sql`). O aceite grava o vínculo
+  em nome de quem convidou: se ele não pode mais dar aquele cargo, o convite deixou de valer.
 
 Quem fez cada mudança: pela API, ela é obrigada a informar `USUARIO:<id>` (ou `SCRIPT:<nome>` nos
 scripts), senão a gravação é recusada; direto no banco, o gatilho grava a conta de quem está

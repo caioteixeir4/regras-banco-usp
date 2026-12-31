@@ -180,8 +180,9 @@ arquivo explicam o "porquê" de cada peça, não só o "o quê"):
 - **Autorização multiempresa** por ambiente, no mesmo `_LOGIN` — `14`: perfis por empresa, permissões,
   o vínculo do usuário com cada empresa, o administrador da plataforma e o `LOG_PERMISSAO` (encadeado)
   no schema de log. O **banco** garante as regras, mesmo para quem contorna a API: toda empresa com
-  pelo menos um administrador ativo, perfil do vínculo da mesma empresa, permissões exclusivas só no
-  administrador, o administrador não se edita, quem fez cada mudança fica registrado, e cada troca de
+  pelo menos um administrador ativo, perfil do vínculo da mesma empresa, só o administrador libera a outro
+  cargo o cuidado dos usuários ou dos cargos, quem recebe essa liberação não aumenta o próprio poder nem mexe em
+  quem pode mais do que ele, o administrador não se edita, quem fez cada mudança fica registrado, e cada troca de
   cargo vai sozinha para o log (a API nem tem `INSERT` nele, e não tem `DELETE` em nada). Perfil, permissão
   de perfil e vínculo não se apagam, nem pelo DBA (ORA-20116): tirar é desativar. São 18 permissões, com uma
   por dado das pessoas e uma por tipo de pessoa, para o administrador da empresa escolher o que cada cargo vê. O papel de
@@ -246,7 +247,7 @@ arquivo explicam o "porquê" de cada peça, não só o "o quê"):
     o `LOG_SEGURANCA`. A API lê, cria e só altera o último uso e a revogação; não apaga;
   - as listas ganharam: convite `REDEFINIR_SENHA` ("esqueci minha senha"), desafio `SEGUNDO_FATOR`,
     tentativas `SENHA` e `SEGUNDO_FATOR` com os motivos `SENHA_INVALIDA`, `CODIGO_2FA_INVALIDO` e
-    `CONTA_BLOQUEADA`, e o escopo de token `CONFIGURAR_2FA` (administrador que entrou com senha sem 2FA
+    `CONTA_BLOQUEADA`, e o escopo de token `CONFIGURAR_2FA` (quem cuida de acessos e entrou com senha sem 2FA
     só consegue ativá-lo). Os eventos novos do `LOG_SEGURANCA` e os motivos de revogação
     (`SENHA_ALTERADA`, `TOTP_ATIVADO`) ficam nas listas únicas do `14_autorizacao.sql`;
   - parâmetros novos (agora são 16): `SENHA_MIN_CARACTERES` (10), `CONTA_MAX_FALHAS` (5),
