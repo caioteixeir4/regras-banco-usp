@@ -521,7 +521,7 @@ e em quais empresas, e o `LOG_PERMISSAO` ao schema de log. A API recebe:
 | Tabela | A API pode |
 |---|---|
 | `PERFIL_PERMISSAO`, `USUARIO_EMPRESA` | ler, criar, alterar (**sem `DELETE`**: tirar permissão ou acesso é desativar) |
-| `PERFIL` | ler e criar (sem `UPDATE` desde o `16_endurecimento.sql`: a API não altera perfil) |
+| `PERFIL` | ler, criar e alterar só `NOME`, `DESCRICAO`, `ATIVO` e `ATUALIZADO_POR` (`16_endurecimento.sql`): mudar de empresa ou virar fixo, nunca |
 | `PERMISSAO`, `ADMIN_PLATAFORMA` | **só ler**: ninguém cria permissão nem se promove a administrador da plataforma pela API |
 | `LOG_PERMISSAO` | **só ler**: quem grava são os gatilhos do `_LOGIN` |
 
@@ -597,10 +597,10 @@ rotas de negócio de quem ainda não aceitou.
 
 ### 2.8 Endurecimento da revisão de segurança
 
-**Em uma frase:** mesmo invadida, a API não altera a tabela `PERFIL`, não troca o e-mail de ninguém e não desfaz a revogação de uma sessão.
+**Em uma frase:** mesmo invadida, a API não transforma um cargo em ADMINISTRADOR nem o leva para outra empresa, não troca o e-mail de ninguém e não desfaz a revogação de uma sessão.
 
-`16_endurecimento.sql` fecha o que uma API comprometida conseguiria a mais do que a API normal: sem
-`UPDATE` no `PERFIL`; no `USUARIO`, `UPDATE` só na coluna `ATIVO` (nada de trocar handle ou e-mail;
+`16_endurecimento.sql` fecha o que uma API comprometida conseguiria a mais do que a API normal: no
+`PERFIL`, `UPDATE` só no nome, na descrição e na situação (nada de `FIXO` ou `EMPRESA_ID`); no `USUARIO`, `UPDATE` só na coluna `ATIVO` (nada de trocar handle ou e-mail;
 o passo 20 acrescentou as colunas da senha, do 2FA e dos identificadores, e o `16` passou a revogar o
 `UPDATE` da tabela inteira só se ele ainda existir, para uma nova execução não apagar essas permissões
 por coluna); e o gatilho `TOKEN_IMUTAVEL_TRG` impede, até para o DBA, desrevogar um token, aumentar o teto dele ou

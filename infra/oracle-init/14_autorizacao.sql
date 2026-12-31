@@ -309,7 +309,7 @@ DECLARE
         END IF;
         -- Lista UNICA dos eventos do LOG_PERMISSAO (inclusive os do convite de vinculo, passo 18).
         trocar_check(v_log, 'LOG_PERMISSAO', 'CK_LOG_PERMISSAO_EVENTO',
-            q'[EVENTO IN ('VINCULO_CRIADO', 'PERFIL_TROCADO', 'VINCULO_DESATIVADO', 'VINCULO_REATIVADO', 'PERMISSAO_ADICIONADA', 'PERMISSAO_REMOVIDA', 'PERFIL_CRIADO', 'VINCULO_CONVIDADO', 'CONVITE_ACEITO', 'CONVITE_RECUSADO', 'CONVITE_CANCELADO')]');
+            q'[EVENTO IN ('VINCULO_CRIADO', 'PERFIL_TROCADO', 'VINCULO_DESATIVADO', 'VINCULO_REATIVADO', 'PERMISSAO_ADICIONADA', 'PERMISSAO_REMOVIDA', 'PERFIL_CRIADO', 'PERFIL_RENOMEADO', 'PERFIL_DESCRICAO_ALTERADA', 'PERFIL_DESATIVADO', 'PERFIL_REATIVADO', 'VINCULO_CONVIDADO', 'CONVITE_ACEITO', 'CONVITE_RECUSADO', 'CONVITE_CANCELADO')]');
         executar('MERGE INTO ' || v_log || '.LOG_CADEIA c USING (SELECT ''LOG_PERMISSAO'' t FROM dual) n ON (c.TABELA = n.t)
                   WHEN NOT MATCHED THEN INSERT (TABELA) VALUES (n.t)');
         executar('CREATE OR REPLACE TRIGGER ' || v_log || '.LOG_PERMISSAO_CADEIA_TRG
@@ -370,12 +370,11 @@ DECLARE
 
         -- PERFIL: o ADMINISTRADOR (FIXO) nao muda de nome, nao e desativado, nao deixa de ser fixo;
         -- nenhum perfil vira fixo depois de criado nem muda de empresa; perfil com usuarios ativos
-        -- nao e desativado. A criacao vai para o LOG_PERMISSAO.
+        -- nao e desativado (PERFIL_EM_USO_TRG). Criar, renomear, mudar a descricao, desativar e reativar
+        -- vao para o LOG_PERMISSAO.
         executar('CREATE OR REPLACE TRIGGER ' || v_login || '.PERFIL_TRG
             BEFORE INSERT OR UPDATE OR DELETE ON ' || v_login || '.PERFIL
             FOR EACH ROW
-            DECLARE
-                v_total NUMBER;
             BEGIN
                 ' || v_sem_delete || '
                 ' || v_quem || '
@@ -390,11 +389,37 @@ DECLARE
                     IF :OLD.FIXO AND (NOT :NEW.FIXO OR NOT :NEW.ATIVO OR :NEW.NOME <> :OLD.NOME) THEN
                         RAISE_APPLICATION_ERROR(-20101, ''O perfil ADMINISTRADOR e fixo: nao muda de nome, nao e desativado.'');
                     END IF;
+                    IF :NEW.NOME <> :OLD.NOME THEN
+                        INSERT INTO ' || v_log || '.LOG_PERMISSAO (ORDEM, EVENTO, EMPRESA_ID, PERFIL_ANTERIOR, PERFIL_NOVO, FEITO_POR, HASH)
+                        VALUES (0, ''PERFIL_RENOMEADO'', :NEW.EMPRESA_ID, :OLD.NOME, :NEW.NOME, :NEW.ATUALIZADO_POR, ''-'');
+                    END IF;
+                    IF NVL(:NEW.DESCRICAO, ''-'') <> NVL(:OLD.DESCRICAO, ''-'') THEN
+                        INSERT INTO ' || v_log || '.LOG_PERMISSAO (ORDEM, EVENTO, EMPRESA_ID, PERFIL_NOVO, FEITO_POR, HASH)
+                        VALUES (0, ''PERFIL_DESCRICAO_ALTERADA'', :NEW.EMPRESA_ID, :NEW.NOME, :NEW.ATUALIZADO_POR, ''-'');
+                    END IF;
                     IF :OLD.ATIVO AND NOT :NEW.ATIVO THEN
-                        SELECT COUNT(*) INTO v_total FROM ' || v_login || '.USUARIO_EMPRESA WHERE PERFIL_ID = :OLD.ID AND ATIVO;
-                        IF v_total > 0 THEN
-                            RAISE_APPLICATION_ERROR(-20102, ''Ha usuarios ativos com este perfil: troque o cargo deles antes.'');
-                        END IF;
+                        INSERT INTO ' || v_log || '.LOG_PERMISSAO (ORDEM, EVENTO, EMPRESA_ID, PERFIL_ANTERIOR, FEITO_POR, HASH)
+                        VALUES (0, ''PERFIL_DESATIVADO'', :NEW.EMPRESA_ID, :NEW.NOME, :NEW.ATUALIZADO_POR, ''-'');
+                    ELSIF :NEW.ATIVO AND NOT :OLD.ATIVO THEN
+                        INSERT INTO ' || v_log || '.LOG_PERMISSAO (ORDEM, EVENTO, EMPRESA_ID, PERFIL_NOVO, FEITO_POR, HASH)
+                        VALUES (0, ''PERFIL_REATIVADO'', :NEW.EMPRESA_ID, :NEW.NOME, :NEW.ATUALIZADO_POR, ''-'');
+                    END IF;
+                END IF;
+            END;');
+
+        -- Perfil em uso nao e desativado. AFTER, e nao BEFORE: aqui a linha do PERFIL ja esta travada, e
+        -- quem esta dando este cargo agora (USUARIO_EMPRESA_TRG, que trava a mesma linha) ou ja gravou e
+        -- entra na conta, ou espera e encontra o perfil desativado. Nunca passam os dois.
+        executar('CREATE OR REPLACE TRIGGER ' || v_login || '.PERFIL_EM_USO_TRG
+            AFTER UPDATE OF ATIVO ON ' || v_login || '.PERFIL
+            FOR EACH ROW
+            DECLARE
+                v_total NUMBER;
+            BEGIN
+                IF :OLD.ATIVO AND NOT :NEW.ATIVO THEN
+                    SELECT COUNT(*) INTO v_total FROM ' || v_login || '.USUARIO_EMPRESA WHERE PERFIL_ID = :OLD.ID AND ATIVO;
+                    IF v_total > 0 THEN
+                        RAISE_APPLICATION_ERROR(-20102, ''Ha usuarios ativos com este perfil: troque o cargo deles antes.'');
                     END IF;
                 END IF;
             END;');
@@ -435,7 +460,7 @@ DECLARE
             END;');
 
         -- USUARIO_EMPRESA: o vinculo nao muda de usuario nem de empresa; perfil inativo nao recebe
-        -- ninguem; cada mudanca (de qual perfil para qual) vai para o LOG_PERMISSAO.
+        -- ninguem, nem de volta (reativar o vinculo); cada mudanca (de qual perfil para qual) vai para o LOG_PERMISSAO.
         executar('CREATE OR REPLACE TRIGGER ' || v_login || '.USUARIO_EMPRESA_TRG
             BEFORE INSERT OR UPDATE OR DELETE ON ' || v_login || '.USUARIO_EMPRESA
             FOR EACH ROW
@@ -450,9 +475,14 @@ DECLARE
                 IF UPDATING AND (:NEW.USUARIO_ID <> :OLD.USUARIO_ID OR :NEW.EMPRESA_ID <> :OLD.EMPRESA_ID) THEN
                     RAISE_APPLICATION_ERROR(-20109, ''O vinculo nao muda de usuario nem de empresa.'');
                 END IF;
-                SELECT NOME, ATIVO INTO v_depois, v_ativo FROM ' || v_login || '.PERFIL WHERE ID = :NEW.PERFIL_ID;
-                IF NOT v_ativo AND (INSERTING OR :NEW.PERFIL_ID <> :OLD.PERFIL_ID) THEN
-                    RAISE_APPLICATION_ERROR(-20110, ''Este perfil esta desativado.'');
+                IF INSERTING OR :NEW.PERFIL_ID <> :OLD.PERFIL_ID OR (:NEW.ATIVO AND NOT :OLD.ATIVO) THEN
+                    -- Trava o perfil: ele nao e desativado enquanto alguem o recebe (ver PERFIL_EM_USO_TRG).
+                    SELECT NOME, ATIVO INTO v_depois, v_ativo FROM ' || v_login || '.PERFIL WHERE ID = :NEW.PERFIL_ID FOR UPDATE;
+                    IF NOT v_ativo THEN
+                        RAISE_APPLICATION_ERROR(-20110, ''Este perfil esta desativado: escolha outro ou reative este antes.'');
+                    END IF;
+                ELSE
+                    SELECT NOME INTO v_depois FROM ' || v_login || '.PERFIL WHERE ID = :NEW.PERFIL_ID;
                 END IF;
                 IF INSERTING THEN
                     INSERT INTO ' || v_log || '.LOG_PERMISSAO (ORDEM, EVENTO, EMPRESA_ID, USUARIO_ID, PERFIL_NOVO, FEITO_POR, HASH)
@@ -546,7 +576,7 @@ DECLARE
         -- ler. LOG_PERMISSAO: so ler (quem grava sao os gatilhos).
         executar('GRANT SELECT ON ' || v_login || '.ADMIN_PLATAFORMA TO ' || v_app);
         executar('GRANT SELECT ON ' || v_login || '.PERMISSAO TO ' || v_app);
-        executar('GRANT SELECT, INSERT ON ' || v_login || '.PERFIL TO ' || v_app);  -- perfil nao muda pela API
+        executar('GRANT SELECT, INSERT ON ' || v_login || '.PERFIL TO ' || v_app);  -- e UPDATE so em NOME, DESCRICAO e ATIVO (passo 16)
         executar('GRANT SELECT, INSERT, UPDATE ON ' || v_login || '.PERFIL_PERMISSAO TO ' || v_app);
         executar('GRANT SELECT, INSERT, UPDATE ON ' || v_login || '.USUARIO_EMPRESA TO ' || v_app);
         executar('GRANT SELECT ON ' || v_log || '.LOG_PERMISSAO TO ' || v_app);

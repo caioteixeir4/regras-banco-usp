@@ -10,7 +10,9 @@ ALTER SESSION SET CONTAINER = FREEPDB1;
 --
 --   1. USUARIO: a API so liga e desliga a conta (UPDATE so na coluna ATIVO). Trocar HANDLE ou
 --      e-mail, nunca.
---   2. PERFIL: a API so cria e le. Nenhum UPDATE.
+--   2. PERFIL: a API cria, le e altera so NOME, DESCRICAO e ATIVO (e o ATUALIZADO_POR, que diz quem
+--      foi). Mudar de empresa ou virar FIXO, nunca. O gatilho do passo 14 ainda recusa mexer no
+--      ADMINISTRADOR e desativar cargo em uso, e registra cada mudanca no LOG_PERMISSAO.
 --   3. TOKEN: revogado e para sempre (REVOGADO_EM e MOTIVO nao voltam nem mudam), o teto absoluto
 --      nao aumenta, e dono, empresa, escopo e hash do token nao mudam. ORA-20112.
 --
@@ -47,7 +49,8 @@ DECLARE
             revogar('REVOKE UPDATE ON ' || v_login || '.USUARIO FROM ' || v_app);
         END IF;
         executar('GRANT UPDATE (ATIVO) ON ' || v_login || '.USUARIO TO ' || v_app);
-        revogar('REVOKE UPDATE ON ' || v_login || '.PERFIL FROM ' || v_app);
+        revogar('REVOKE UPDATE ON ' || v_login || '.PERFIL FROM ' || v_app);  -- tira tambem as por coluna, que voltam ja
+        executar('GRANT UPDATE (NOME, DESCRICAO, ATIVO, ATUALIZADO_POR) ON ' || v_login || '.PERFIL TO ' || v_app);
 
         -- So cria o gatilho se ele ainda nao existe: o passo 17 o substitui por uma versao maior (com a
         -- regra do VERIFICADO_EM), e rodar este passo de novo depois do 17 nao pode voltar a versao antiga.
